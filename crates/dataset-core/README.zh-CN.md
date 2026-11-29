@@ -10,132 +10,138 @@
 
 ## 概述
 
-`dataset-core` 提供了 `Dataset<T, E>`，一个轻量级封装，将存储目录与任意类型 `T` 的惰性初始化值配对。加载逻辑由调用者通过构造时存入的闭包提供。因此，`Dataset<T, E>` 可以配合任何数据源使用：本地文件、远程 URL、数据库，或内存生成。（`E` 是加载器的错误类型，由调用者自由选择。）
+`dataset-core` 提供 `Dataset<T, E>`，用于保存目录路径和加载器。
+加载器可以读取本地文件、下载远程文件、查询数据库或在内存中生成数据。
+`T` 是加载结果的类型，`E` 是加载错误的类型。
 
-第一次调用 `load()` 会执行闭包，并通过 `OnceLock` 缓存结果。之后的每次调用都会返回缓存值的引用，即使在多线程环境下也是零开销。
-
-在此核心类型之上，本 crate 还提供一个**可选**的特性门控模块：
-
-- **`utils`**：用于下载文件、解压归档、验证 SHA-256 哈希值和管理临时目录的辅助工具。
-
-如需经典机器学习数据集的开箱即用加载器，参见配套 crate [`dataset-ml`](https://crates.io/crates/dataset-ml)。
+`load` 使用 `OnceLock` 缓存首次成功加载的结果。
+后续调用返回缓存值的引用。
 
 ## 安装
 
-**仅核心功能**（零依赖）：
+如只需数据集容器，请添加以下依赖。
 
 ```toml
 [dependencies]
 dataset-core = "0.6"
 ```
 
-**包含工具函数**：
+如需同时使用文件工具，请启用 `utils` 特性。
 
 ```toml
 [dependencies]
 dataset-core = { version = "0.6", features = ["utils"] }
 ```
 
-## 特性标志
+## 特性
 
-| 特性     | 启用的功能                                                                                                 | 额外依赖                                          |
-|----------|------------------------------------------------------------------------------------------------------------|---------------------------------------------------|
-| *（无）* | 仅 `Dataset<T, E>`                                                                                         | 无                                                |
-| `utils`  | 下载（可选自动重试）、unzip、gunzip、untar、untar_gz、临时目录、SHA-256 计算与验证、Latin-1 读取、错误类型 | ureq, zip, flate2, tar, tempfile, sha2, thiserror |
+| 特性 | API | 额外依赖 |
+|---|---|---|
+| 无 | `Dataset<T, E>` | 无 |
+| `utils` | 文件工具和错误类型 | `ureq`、`zip`、`flate2`、`tar`、`tempfile`、`sha2`、`thiserror` |
 
-## 核心用法
+## 基本用法
 
 ```rust
 use dataset_core::Dataset;
 
-fn my_loader(dir: &str) -> Result<Vec<String>, std::io::Error> {
-    // 实际的加载器会从 `dir` 读取或下载文件。
+fn sample_loader(_dir: &str) -> Result<Vec<String>, std::io::Error> {
+    // A file loader can read or download files from this directory.
     Ok(vec!["hello".to_string(), "world".to_string()])
 }
 
 fn main() {
-    // 加载器在构造时一次性传入。
-    let ds: Dataset<Vec<String>, std::io::Error> = Dataset::new("./my_data", my_loader);
+    let ds = Dataset::new("./my_data", sample_loader);
 
-    // 第一次调用会运行加载器并缓存结果。
+    // The first successful load fills the cache.
     let data = ds.load().unwrap();
     assert_eq!(data.len(), 2);
 
-    // 之后的调用会即时返回缓存的引用。
+    // Later calls return the same reference.
     let data_again = ds.load().unwrap();
-    assert!(std::ptr::eq(data, data_again)); // 相同的引用，无需重新加载
+    assert!(std::ptr::eq(data, data_again));
 }
 ```
 
 ### `Dataset<T, E>` API
 
-| 方法                  | 返回值                          | 描述                                            |
-|-----------------------|---------------------------------|-------------------------------------------------|
-| `new(dir, loader)`    | `Dataset<T, E>`                 | 创建实例并存入加载器（无 I/O 操作）             |
-| `load()`              | `Result<&T, E>`                 | 首次调用时运行存好的加载器，之后返回缓存的 `&T` |
-| `load_mut()`          | `Result<&mut T, E>`             | 按需加载后可变借用缓存值，便于原地修改          |
-| `get()` / `get_mut()` | `Option<&T>` / `Option<&mut T>` | **不触发加载**地借用缓存值                      |
-| `take()`              | `Option<T>`                     | 取出缓存值，容器保持可复用                      |
-| `into_inner()`        | `Option<T>`                     | 消耗容器并返回缓存值                            |
-| `set_loader(loader)`  | `()`                            | 替换加载器并使缓存失效（下次访问惰性重新解析）  |
-| `invalidate()`        | `()`                            | 丢弃缓存值、保留加载器（下次 `load` 用它重载）  |
-| `is_loaded()`         | `bool`                          | 该数据集是否已加载数据                          |
-| `storage_dir()`       | `&str`                          | 存储目录路径                                    |
+| 方法 | 返回类型 | 用途 |
+|---|---|---|
+| `new(dir, loader)` | `Dataset<T, E>` | 保存目录路径和加载器。 |
+| `load()` | `Result<&T, E>` | 缓存为空时运行加载器。返回缓存值的引用。 |
+| `load_mut()` | `Result<&mut T, E>` | 按需加载并返回缓存值的可变引用。 |
+| `get()` | `Option<&T>` | 借用缓存值，无需调用加载器。 |
+| `get_mut()` | `Option<&mut T>` | 借用缓存值以进行修改，无需调用加载器。 |
+| `take()` | `Option<T>` | 移出缓存值，容器仍可复用。 |
+| `into_inner()` | `Option<T>` | 消耗容器并移出缓存值。 |
+| `set_loader(loader)` | `()` | 替换加载器并清空缓存。 |
+| `invalidate()` | `()` | 清空缓存并保留当前加载器。 |
+| `is_loaded()` | `bool` | 检查缓存中是否有值。 |
+| `storage_dir()` | `&str` | 获取传给加载器的目录路径。 |
 
-## 工具函数（特性 `utils`）
+## 工具函数
 
-| 函数                       | 用途                                                                                           |
-|----------------------------|------------------------------------------------------------------------------------------------|
-| `download_to`              | 将远程文件下载到目录                                                                           |
-| `download_to_with_retries` | 与 `download_to` 类似，但会以指数退避重试瞬时失败                                              |
-| `unzip`                    | 解压 ZIP 归档                                                                                  |
-| `gunzip`                   | 将 gzip（`.gz`）文件解压为单个输出文件                                                         |
-| `untar`                    | 将 tar（`.tar`）归档解压到目录                                                                 |
-| `untar_gz`                 | 将 gzip 压缩的 tar（`.tar.gz` / `.tgz`）归档解压到目录，并以流式方式处理，使中间数据不落盘     |
-| `sha256_file`              | 计算文件的 SHA-256 摘要（十六进制格式）。可用它为新数据集固定哈希值                            |
-| `verify_sha256`            | 用已有的哈希值校验文件                                                                         |
-| `read_latin1`              | 以 Latin-1 读取文件文本：无损，且不会因非 UTF-8 字节而失败                                     |
-| `acquire_dataset`          | 缓存感知的数据集获取：复用有效的本地文件、在临时目录中准备文件、校验哈希值，然后移动到最终位置 |
+启用 `utils` 特性后，可从 crate 根模块或 `utils` 模块使用这些函数。
 
-## 构建自己的数据集
+| 函数 | 用途 |
+|---|---|
+| `download_to` | 将远程文件下载到指定目录。 |
+| `download_to_with_retries` | 重试失败的下载请求，每次重试后将等待时间加倍。 |
+| `unzip` | 解压 ZIP 归档。 |
+| `gunzip` | 将首个 gzip 成员解压为输出文件。 |
+| `untar` | 将 tar（`.tar`）归档解包到指定目录。 |
+| `untar_gz` | 解压并解包 gzip 压缩的 tar（`.tar.gz` 或 `.tgz`）归档，无需写入中间 tar 文件。 |
+| `sha256_file` | 计算文件的 SHA-256 散列值，用小写十六进制数字表示。 |
+| `verify_sha256` | 将文件的 SHA-256 散列值与预期值比较。比较时忽略大小写。 |
+| `read_latin1` | 以 Latin-1 编码读取文件。每个字节映射到数值相同的 Unicode 字符。 |
+| `acquire_dataset` | 复用有效的缓存文件或准备新文件。若提供散列值，则校验新文件，再将新文件移至目标位置。 |
 
-你可以将 `Dataset<T, E>` 封装进自己的类型中。配套 crate [`dataset-ml`](https://crates.io/crates/dataset-ml) 展示了推荐的模式。以下是一个简化的大纲：
+## 构建自定义数据集
 
-```rust,ignore
+将 `Dataset<T, E>` 封装在自定义类型中，为数据集提供自己的 API。
+调用 `data` 时，此示例从存储目录下的 `labels.txt` 读取标签。
+
+```rust
 use dataset_core::Dataset;
+use std::io;
+
+type Records = (Vec<f64>, Vec<String>);
 
 pub struct MyDataset {
-    inner: Dataset<(Vec<f64>, Vec<String>), MyError>,
+    inner: Dataset<Records, io::Error>,
 }
 
 impl MyDataset {
     pub fn new(storage_dir: &str) -> Self {
         Self {
             inner: Dataset::new(storage_dir, |dir| {
-                // 在这里从 `dir` 下载、读取或解析文件。
-                Ok((vec![1.0, 2.0], vec!["a".into(), "b".into()]))
+                let labels = std::fs::read_to_string(
+                    std::path::Path::new(dir).join("labels.txt"),
+                )?;
+                Ok((vec![1.0, 2.0], labels.lines().map(str::to_owned).collect()))
             }),
         }
     }
 
-    pub fn data(&self) -> Result<&(Vec<f64>, Vec<String>), MyError> {
+    pub fn data(&self) -> Result<&Records, io::Error> {
         self.inner.load()
     }
 }
 ```
 
-参见 [`dataset-ml`](https://crates.io/crates/dataset-ml) 源码，了解包含下载、CSV 解析、SHA-256 验证和 ndarray 集成的完整实际示例。
+有关下载、CSV 解析、SHA-256 校验和多维数组的示例，请参阅 [`dataset-ml`](https://crates.io/crates/dataset-ml)。
 
-## 性能考量
+## 性能
 
-- **首次访问**：运行一次加载器（可能涉及网络请求和解析），缓存结果。
-- **后续访问**：返回缓存数据的引用，零分配、零 I/O。
-- **跨线程安全**：只要 `T` 是 `Send + Sync`，`Dataset<T, E>` 就是 `Send + Sync`（存入的加载器始终是 `Send + Sync`）。即使在并发调用下，加载器也最多执行一次。内部互斥锁会将首次加载串行化。中途到达的线程会等待结果并共享它，而不会各自发起下载。
+- `new` 保存目录路径和加载器，不执行 I/O。
+- 缓存为空时，`load` 运行加载器。如果加载器返回错误，后续调用可以重试。
+- 缓存中有值时，`load` 返回引用，不加锁、不分配内存，也不执行 I/O。
+- 如果 `T` 实现 `Send + Sync`，就可以在线程间共享数据集。互斥锁保证同一时间只有 1 个线程运行加载器。
 
 ## 许可证
 
-本项目使用 MIT 许可证。详见 [LICENSE](../../LICENSE)。
+本项目采用 MIT 许可证。详情请参阅 [LICENSE](../../LICENSE)。
 
 ## 作者
 
-**SomeB1oody**：[stanyin64@gmail.com](mailto:stanyin64@gmail.com)
+**SomeB1oody** [stanyin64@gmail.com](mailto:stanyin64@gmail.com)

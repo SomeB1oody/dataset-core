@@ -10,26 +10,23 @@ A generic, thread-safe dataset container with lazy loading and caching for Rust.
 
 ## Overview
 
-`dataset-core` provides `Dataset<T, E>`, a lightweight wrapper that pairs a storage directory with a lazily-initialized value of any type `T`. The caller supplies the loading logic through a closure stored at construction time. As a result, `Dataset<T, E>` works with any data source: local files, remote URLs, databases, or in-memory generation. (The caller freely chooses `E`, the loader's error type.)
+`dataset-core` provides `Dataset<T, E>`, which stores a directory path and a loader.
+The loader can read local files, download remote files, query a database, or generate data in memory.
+`T` is the type of the loaded value. `E` is the type of the loader error.
 
-The first call to `load()` executes the closure and caches the result with `OnceLock`. Every later call returns a reference to the cached value with zero allocation and zero I/O, even across threads.
-
-On top of this core type, the crate provides one **optional**, feature-gated module:
-
-- **`utils`**: helpers for downloading files, extracting archives, verifying SHA-256 hashes, and managing temporary directories.
-
-For ready-to-use loaders for classic ML datasets, see the companion crate [`dataset-ml`](https://crates.io/crates/dataset-ml).
+`load` uses `OnceLock` to cache the first successful result.
+Later calls return a reference to the cached value.
 
 ## Installation
 
-**Core only** (zero dependencies):
+For the dataset container only, add this dependency.
 
 ```toml
 [dependencies]
 dataset-core = "0.6"
 ```
 
-**With utilities**:
+To also use the file utilities, enable the `utils` feature.
 
 ```toml
 [dependencies]
@@ -38,99 +35,108 @@ dataset-core = { version = "0.6", features = ["utils"] }
 
 ## Feature Flags
 
-| Feature  | What it enables                                                                                                                         | Extra dependencies                                                                          |
-|----------|-----------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------|
-| *(none)* | `Dataset<T, E>` only                                                                                                                    | none                                                                                        |
-| `utils`  | Download (with optional retries), unzip, gunzip, untar, untar_gz, temp dirs, SHA-256 hashing & validation, Latin-1 reading, error types | ureq, zip, flate2, tar, tempfile, sha2, thiserror                                           |
+| Feature | API | Extra dependencies |
+|---|---|---|
+| None | `Dataset<T, E>` | None |
+| `utils` | File utilities and error types | `ureq`, `zip`, `flate2`, `tar`, `tempfile`, `sha2`, `thiserror` |
 
 ## Core Usage
 
 ```rust
 use dataset_core::Dataset;
 
-fn my_loader(dir: &str) -> Result<Vec<String>, std::io::Error> {
-    // A real loader would read or download files from `dir`.
+fn sample_loader(_dir: &str) -> Result<Vec<String>, std::io::Error> {
+    // A file loader can read or download files from this directory.
     Ok(vec!["hello".to_string(), "world".to_string()])
 }
 
 fn main() {
-    // You supply the loader once, at construction time.
-    let ds: Dataset<Vec<String>, std::io::Error> = Dataset::new("./my_data", my_loader);
+    let ds = Dataset::new("./my_data", sample_loader);
 
-    // First call runs the loader and caches the result.
+    // The first successful load fills the cache.
     let data = ds.load().unwrap();
     assert_eq!(data.len(), 2);
 
-    // Subsequent calls return the cached reference instantly.
+    // Later calls return the same reference.
     let data_again = ds.load().unwrap();
-    assert!(std::ptr::eq(data, data_again)); // same reference, no reload
+    assert!(std::ptr::eq(data, data_again));
 }
 ```
 
 ### `Dataset<T, E>` API
 
-| Method                | Returns                         | Description                                                             |
-|-----------------------|---------------------------------|-------------------------------------------------------------------------|
-| `new(dir, loader)`    | `Dataset<T, E>`                 | Create an instance and store the loader (no I/O)                        |
-| `load()`              | `Result<&T, E>`                 | Run the stored loader on first call, return cached `&T` thereafter      |
-| `load_mut()`          | `Result<&mut T, E>`             | Load if needed, then borrow the cached value mutably for in-place edits |
-| `get()` / `get_mut()` | `Option<&T>` / `Option<&mut T>` | Borrow the cached value **without** loading                             |
-| `take()`              | `Option<T>`                     | Move the cached value out and leave the container reusable              |
-| `into_inner()`        | `Option<T>`                     | Consume the container and return the cached value                       |
-| `set_loader(loader)`  | `()`                            | Replace the loader and invalidate the cache (lazy re-parse)             |
-| `invalidate()`        | `()`                            | Drop the cached value, keep the loader (next `load` re-runs it)         |
-| `is_loaded()`         | `bool`                          | Whether the dataset has already loaded its data                         |
-| `storage_dir()`       | `&str`                          | The storage directory path                                              |
+| Method | Return type | Purpose |
+|---|---|---|
+| `new(dir, loader)` | `Dataset<T, E>` | Store the directory path and loader. |
+| `load()` | `Result<&T, E>` | Run the loader if the cache is empty. Return a reference to the cached value. |
+| `load_mut()` | `Result<&mut T, E>` | Load if necessary and return a mutable reference to the cached value. |
+| `get()` | `Option<&T>` | Borrow the cached value without calling the loader. |
+| `get_mut()` | `Option<&mut T>` | Borrow the cached value for edits without calling the loader. |
+| `take()` | `Option<T>` | Move out the cached value and leave the container available for reuse. |
+| `into_inner()` | `Option<T>` | Consume the container and move out the cached value. |
+| `set_loader(loader)` | `()` | Replace the loader and clear the cache. |
+| `invalidate()` | `()` | Clear the cache and keep the current loader. |
+| `is_loaded()` | `bool` | Check if the cache contains a value. |
+| `storage_dir()` | `&str` | Get the directory path that the loader receives. |
 
-## Utility Functions (feature `utils`)
+## Utility Functions
 
-| Function                   | Purpose                                                                                                                         |
-|----------------------------|---------------------------------------------------------------------------------------------------------------------------------|
-| `download_to`              | Download a remote file into a directory                                                                                         |
-| `download_to_with_retries` | Like `download_to`, but retries transient failures with exponential backoff                                                     |
-| `unzip`                    | Extract a ZIP archive                                                                                                           |
-| `gunzip`                   | Decompress a gzip (`.gz`) file into a single output file                                                                        |
-| `untar`                    | Extract a tar (`.tar`) archive into a directory                                                                                 |
-| `untar_gz`                 | Extract a gzip-compressed tar (`.tar.gz` / `.tgz`) archive into a directory, and stream it so no intermediate file touches disk |
-| `sha256_file`              | Compute a file's SHA-256 digest as hex. Use it to pin a new dataset's hash                                                      |
-| `verify_sha256`            | Check a file against a hash you already have                                                                                    |
-| `read_latin1`              | Read a file as Latin-1 text, losslessly and without failing on non-UTF-8 bytes                                                  |
-| `acquire_dataset`          | Cache-aware acquisition: reuse a valid local file, prepare it in a temp dir, check the hash, then move it into place            |
+Enable the `utils` feature to use these functions from the crate root or the `utils` module.
+
+| Function | Purpose |
+|---|---|
+| `download_to` | Download a remote file into a directory. |
+| `download_to_with_retries` | Retry failed download requests with a delay that doubles after each retry. |
+| `unzip` | Extract a ZIP archive. |
+| `gunzip` | Decompress the first gzip member into an output file. |
+| `untar` | Extract a tar (`.tar`) archive into a directory. |
+| `untar_gz` | Extract a gzip-compressed tar (`.tar.gz` or `.tgz`) archive without writing an intermediate tar file. |
+| `sha256_file` | Compute a file's SHA-256 hash as lowercase hexadecimal digits. |
+| `verify_sha256` | Compare a file's SHA-256 hash with an expected value. The comparison ignores case. |
+| `read_latin1` | Read a file as Latin-1 text. Each byte maps to the Unicode character with the same value. |
+| `acquire_dataset` | Reuse a valid cached file or prepare a new file. For a new file, check its hash if specified and move it into place. |
 
 ## Building Your Own Dataset
 
-You can wrap `Dataset<T, E>` in your own type. The companion crate [`dataset-ml`](https://crates.io/crates/dataset-ml) shows the recommended pattern. Here is a simplified outline:
+Wrap `Dataset<T, E>` in a custom type to give your dataset its own API.
+This example reads labels from `labels.txt` in the storage directory when you call `data`.
 
-```rust,ignore
+```rust
 use dataset_core::Dataset;
+use std::io;
+
+type Records = (Vec<f64>, Vec<String>);
 
 pub struct MyDataset {
-    inner: Dataset<(Vec<f64>, Vec<String>), MyError>,
+    inner: Dataset<Records, io::Error>,
 }
 
 impl MyDataset {
     pub fn new(storage_dir: &str) -> Self {
         Self {
             inner: Dataset::new(storage_dir, |dir| {
-                // Download, read, or parse files from `dir` here.
-                Ok((vec![1.0, 2.0], vec!["a".into(), "b".into()]))
+                let labels = std::fs::read_to_string(
+                    std::path::Path::new(dir).join("labels.txt"),
+                )?;
+                Ok((vec![1.0, 2.0], labels.lines().map(str::to_owned).collect()))
             }),
         }
     }
 
-    pub fn data(&self) -> Result<&(Vec<f64>, Vec<String>), MyError> {
+    pub fn data(&self) -> Result<&Records, io::Error> {
         self.inner.load()
     }
 }
 ```
 
-See the [`dataset-ml`](https://crates.io/crates/dataset-ml) source for complete, real-world examples including downloading, CSV parsing, SHA-256 validation, and ndarray integration.
+For examples with downloads, CSV parsing, SHA-256 checks, and multidimensional arrays, see [`dataset-ml`](https://crates.io/crates/dataset-ml).
 
 ## Performance Considerations
 
-- **First access**: runs the loader once, which may include a network call and parsing, and caches the result.
-- **Later accesses**: return a reference to the cached data, with zero allocation and zero I/O.
-- **Cross-thread safety**: `Dataset<T, E>` is `Send + Sync` whenever `T` is (the stored loader is always `Send + Sync`). The loader runs at most once, even under concurrent calls. An internal mutex serializes the first load. A thread that arrives mid-load waits for the result and shares it, instead of starting its own download.
+- `new` stores the directory path and loader. It does no I/O.
+- When the cache is empty, `load` runs the loader. If the loader returns an error, the next call can retry.
+- With a cached value, `load` returns a reference without locking, allocation, or I/O.
+- You can share a dataset across threads if `T` implements `Send + Sync`. A mutex permits only 1 thread to run the loader at a time.
 
 ## License
 
@@ -138,4 +144,4 @@ This project uses the MIT License. See [LICENSE](../../LICENSE) for details.
 
 ## Author
 
-**SomeB1oody**: [stanyin64@gmail.com](mailto:stanyin64@gmail.com)
+**SomeB1oody** [stanyin64@gmail.com](mailto:stanyin64@gmail.com)

@@ -1,3 +1,9 @@
+//! File utilities for dataset loaders.
+//!
+//! Use these functions to download files, extract archives, and check SHA-256 hashes.
+//! [`acquire_dataset`] reuses cached files or moves a prepared file into the cache.
+//! [`read_latin1`] reads text with Latin-1 encoding.
+
 use crate::DatasetError;
 use flate2::read::GzDecoder;
 use sha2::{Digest, Sha256};
@@ -12,26 +18,21 @@ use zip::result::ZipError;
 
 /// Download a remote file into the given directory.
 ///
-/// It downloads the content at `url` into `storage_path`, using the [`ureq`] crate. It names the
-/// file after the last segment of the URL, unless the caller supplies a custom filename.
-///
-/// When the filename comes from the URL, it strips any trailing `?query` or `#fragment` (for
-/// example, `.../iris.csv?raw=1` yields `iris.csv`). A URL that ends in `/` has no final segment,
-/// so the caller must supply a custom `filename` in that case.
-///
 /// # Parameters
 ///
 /// - `url` - The URL to download.
-/// - `storage_path` - The directory to store the downloaded file in.
-/// - `filename` - Optional custom filename (with extension). If `None`, the filename comes from
-///   the last segment of the URL.
+/// - `storage_path` - The directory in which to save the downloaded file.
+/// - `filename` - The output file name, including its extension. Use `None` to get the name from the URL.
 ///
-/// # Errors
+/// # Notes
 ///
-/// - `DatasetError` - Returned when the download fails, or when the function cannot derive the
-///   filename from the URL.
+/// If `filename` is `None`, the function takes the part of the URL after the last `/`.
+/// It removes anything from the first `?` or `#` in that part onward.
+/// Supply a file name if this leaves an empty name. The storage directory must already exist.
+/// After a successful request, the function truncates an existing output file before it copies the response.
 ///
-/// # Example
+/// # Examples
+///
 /// ```no_run
 /// use dataset_core::download_to;
 /// use std::path::Path;
@@ -39,17 +40,23 @@ use zip::result::ZipError;
 /// let download_dir = "./download_example";
 /// std::fs::create_dir_all(download_dir).unwrap();
 ///
-/// // Download a file from the internet
+/// // Download a file from the internet.
 /// let url = "https://gist.githubusercontent.com/curran/a08a1080b88344b0c8a7/raw/0e7a9b0a5d22642a06d3d5b9bcbad9890c8ee534/iris.csv";
 ///
-/// // Use filename from URL
+/// // Use the file name from the URL.
 /// download_to(url, Path::new(download_dir), None).unwrap();
 /// assert!(Path::new(download_dir).join("iris.csv").exists());
 ///
-/// // Use custom filename
+/// // Use a custom file name.
 /// download_to(url, Path::new(download_dir), Some("custom.csv")).unwrap();
 /// assert!(Path::new(download_dir).join("custom.csv").exists());
 /// ```
+///
+/// # Errors
+///
+/// - `DatasetError::ValidationError` - The function cannot get a name from the URL and has no explicit name.
+/// - `DatasetError::DownloadError` - The HTTP request fails.
+/// - `DatasetError::IoError` - The function cannot read the response body or create or write the file.
 pub fn download_to(
     url: &str,
     storage_path: &Path,
@@ -75,33 +82,23 @@ pub fn download_to(
     Ok(())
 }
 
-/// Download a remote file into the given directory. It retries transient failures.
-///
-/// This function wraps [`download_to`] for the unreliable hosts where many
-/// public datasets live. If the download fails, it retries up to `retries` more
-/// times. Each try waits twice as long as the last (500 ms, then 1 s, 2 s, and
-/// so on). When the caller sets `retries` to `0`, this function behaves exactly
-/// like [`download_to`].
-///
-/// A retry cannot fix two kinds of failure: a filename the function cannot
-/// derive from the URL, and a local file the function cannot create. The
-/// function returns either failure right away, without a retry. Once every try
-/// fails, it returns the last download error.
+/// Download a remote file and retry failed requests.
 ///
 /// # Parameters
 ///
 /// - `url` - The URL to download.
-/// - `storage_path` - The directory to store the downloaded file in.
-/// - `filename` - Optional custom filename (with extension). If `None`, the filename comes from
-///   the last segment of the URL.
-/// - `retries` - How many **additional** tries to make after the first one fails.
+/// - `storage_path` - The directory in which to save the downloaded file.
+/// - `filename` - The output file name, including its extension. Use `None` to get the name from the URL.
+/// - `retries` - The maximum number of additional attempts after the initial attempt fails.
 ///
-/// # Errors
+/// # Notes
 ///
-/// - `DatasetError` - Returned when every try fails (it returns the last error), or right
-///   away for an error a retry cannot fix.
+/// See [`download_to`] for how the function selects the file name.
+/// Set `retries` to `0` for a single attempt.
+/// The function waits 500 ms before the initial retry and doubles the delay before each additional retry.
 ///
-/// # Example
+/// # Examples
+///
 /// ```no_run
 /// use dataset_core::download_to_with_retries;
 /// use std::path::Path;
@@ -109,7 +106,7 @@ pub fn download_to(
 /// let download_dir = Path::new("./download_retry_example");
 /// std::fs::create_dir_all(download_dir).unwrap();
 ///
-/// // Try up to three times in total before giving up.
+/// // Make up to 3 attempts.
 /// download_to_with_retries(
 ///     "https://archive.ics.uci.edu/static/public/53/iris.zip",
 ///     download_dir,
@@ -118,6 +115,20 @@ pub fn download_to(
 /// )
 /// .unwrap();
 /// ```
+///
+/// # Panics
+///
+/// With overflow checks enabled, the delay calculation panics on retry 33.
+///
+/// # Errors
+///
+/// - `DatasetError::ValidationError` - The function cannot get a name from the URL and has no explicit name.
+/// - `DatasetError::IoError` - The function cannot read the response body or create or write the file.
+/// - `DatasetError::DownloadError` - All requests fail. The function returns the last request error.
+///
+/// # Performance
+///
+/// The function blocks the current thread while it waits to retry.
 pub fn download_to_with_retries(
     url: &str,
     storage_path: &Path,
@@ -129,7 +140,7 @@ pub fn download_to_with_retries(
     loop {
         match download_to(url, storage_path, filename) {
             Ok(()) => return Ok(()),
-            // A retry cannot fix a malformed URL or an unwritable target.
+            // Return validation and I/O errors immediately.
             Err(e @ (DatasetError::ValidationError(_) | DatasetError::IoError(_))) => {
                 return Err(e);
             }
@@ -144,16 +155,13 @@ pub fn download_to_with_retries(
     }
 }
 
-/// How long [`download_to_with_retries`] waits before its first retry. Each further retry
-/// doubles this wait.
+/// Delay before the initial retry.
 const RETRY_BASE_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
 
-/// Derive a filename from the last path segment of a URL.
-///
-/// It strips any `?query` / `#fragment` suffix, and returns `None` when the resulting segment
-/// is empty (for example, when the URL ends in `/`).
+/// Take the text after the final `/` and remove any query or fragment from that text.
+/// Return `None` if no text remains.
 fn filename_from_url(url: &str) -> Option<&str> {
-    // `rsplit('/').next()` yields the whole string when there is no '/'.
+    // `rsplit` uses the whole URL if it finds no `/`.
     let last_segment = url.rsplit('/').next()?;
     let name = last_segment
         .split(['?', '#'])
@@ -162,20 +170,15 @@ fn filename_from_url(url: &str) -> Option<&str> {
     (!name.is_empty()).then_some(name)
 }
 
-/// Extract a zip archive into a target directory.
-///
-/// It uses [`ZipArchive`] from the [`zip`] crate.
+/// Extract a ZIP archive into a target directory.
 ///
 /// # Parameters
 ///
 /// - `file_path` - Path to the `.zip` file to extract.
-/// - `extract_dir` - Directory to extract the archive contents into.
+/// - `extract_dir` - Directory for the extracted files.
 ///
-/// # Errors
+/// # Examples
 ///
-/// - `DatasetError` - Returned when opening the zip file fails or when extraction fails.
-///
-/// # Example
 /// ```no_run
 /// use dataset_core::unzip;
 /// use std::fs::File;
@@ -186,7 +189,7 @@ fn filename_from_url(url: &str) -> Option<&str> {
 /// let work_dir = Path::new("./unzip_example");
 /// std::fs::create_dir_all(work_dir).unwrap();
 ///
-/// // Build a small `.zip` containing a single `hello.txt` entry.
+/// // Build a ZIP archive with 1 entry named `hello.txt`.
 /// let archive_path = work_dir.join("data.zip");
 /// let mut zip = zip::ZipWriter::new(File::create(&archive_path).unwrap());
 /// zip.start_file("hello.txt", SimpleFileOptions::default()).unwrap();
@@ -197,6 +200,10 @@ fn filename_from_url(url: &str) -> Option<&str> {
 /// unzip(&archive_path, work_dir).unwrap();
 /// assert!(work_dir.join("hello.txt").exists());
 /// ```
+///
+/// # Errors
+///
+/// - `DatasetError::UnzipError` - The function cannot open or extract the archive.
 pub fn unzip(file_path: &Path, extract_dir: &Path) -> Result<(), DatasetError> {
     let file = File::open(file_path).map_err(|e| DatasetError::from(ZipError::Io(e)))?;
 
@@ -205,28 +212,21 @@ pub fn unzip(file_path: &Path, extract_dir: &Path) -> Result<(), DatasetError> {
     Ok(())
 }
 
-/// Decompress a gzip (`.gz`) file into a single output file.
-///
-/// Unlike [`unzip`], which extracts a multi-entry archive into a directory, a gzip stream wraps
-/// exactly **one** file. As a result, this function writes the decompressed bytes to a single
-/// `output_path`. It streams the bytes through [`flate2::read::GzDecoder`], so it never holds
-/// the whole file in memory at once. This suits large datasets such as the gzip-compressed
-/// `covtype.data.gz`.
-///
-/// This function creates the output file, or truncates it if the file already exists. Any
-/// leading directories in `output_path` must already exist.
+/// Decompress a gzip (`.gz`) file into an output file.
 ///
 /// # Parameters
 ///
 /// - `file_path` - Path to the `.gz` file to decompress.
-/// - `output_path` - Path of the decompressed file to write (including filename).
+/// - `output_path` - Path of the output file, including the file name.
 ///
-/// # Errors
+/// # Notes
 ///
-/// - `DatasetError::IoError` - Returned when opening the source fails, the gzip
-///   stream is malformed, or writing the output fails.
+/// The function creates the output file or truncates it if it exists.
+/// The parent directory of the output file must already exist.
+/// The decoder reads the first gzip member.
 ///
-/// # Example
+/// # Examples
+///
 /// ```no_run
 /// use dataset_core::{download_to, gunzip};
 /// use std::path::Path;
@@ -234,11 +234,19 @@ pub fn unzip(file_path: &Path, extract_dir: &Path) -> Result<(), DatasetError> {
 /// let work_dir = Path::new("./gunzip_example");
 /// std::fs::create_dir_all(work_dir).unwrap();
 ///
-/// // Download a gzip-compressed dataset. Then decompress it in place.
+/// // Use the URL of a gzip file. Decompress it to a new file.
 /// download_to("https://example.com/data.csv.gz", work_dir, Some("data.csv.gz")).unwrap();
 /// gunzip(&work_dir.join("data.csv.gz"), &work_dir.join("data.csv")).unwrap();
 /// assert!(work_dir.join("data.csv").exists());
 /// ```
+///
+/// # Errors
+///
+/// - `DatasetError::IoError` - The function cannot open the input, decompress the data, or write the output.
+///
+/// # Performance
+///
+/// The function reads and writes the data in chunks.
 pub fn gunzip(file_path: &Path, output_path: &Path) -> Result<(), DatasetError> {
     let input = File::open(file_path)?;
     let mut decoder = GzDecoder::new(input);
@@ -250,29 +258,18 @@ pub fn gunzip(file_path: &Path, output_path: &Path) -> Result<(), DatasetError> 
 
 /// Extract a tar (`.tar`) archive into a target directory.
 ///
-/// It uses [`tar::Archive`] for the extraction.
-///
-/// This is the tar analogue of [`unzip`]: a `.tar` bundles a whole directory tree (unlike
-/// [`gunzip`], which decompresses a single-file gzip stream). For a common gzip-compressed
-/// tarball (`.tar.gz` / `.tgz`), use [`untar_gz`] instead. It streams the decompression and
-/// extraction together, and never writes an intermediate `.tar` file to disk.
-///
-/// This function unpacks the archive's entries **relative to** `extract_dir`, and creates that
-/// directory if needed. The [`tar`] crate rejects any entry whose path would escape
-/// `extract_dir`.
-///
 /// # Parameters
 ///
 /// - `file_path` - Path to the `.tar` file to extract.
-/// - `extract_dir` - Directory to extract the archive contents into.
+/// - `extract_dir` - Directory for the extracted files.
 ///
-/// # Errors
+/// # Notes
 ///
-/// - `DatasetError::IoError` - Returned when opening the archive fails or when
-///   extraction fails: the archive is malformed, or the function cannot write
-///   an entry.
+/// The function creates the target directory if necessary.
+/// Use [`untar_gz`] for a gzip-compressed tar archive.
 ///
-/// # Example
+/// # Examples
+///
 /// ```no_run
 /// use dataset_core::{download_to, untar};
 /// use std::path::Path;
@@ -280,10 +277,14 @@ pub fn gunzip(file_path: &Path, output_path: &Path) -> Result<(), DatasetError> 
 /// let work_dir = Path::new("./untar_example");
 /// std::fs::create_dir_all(work_dir).unwrap();
 ///
-/// // Download a tar archive. Then extract it in place.
+/// // Use the URL of a tar archive. Extract it into the storage directory.
 /// download_to("https://example.com/data.tar", work_dir, Some("data.tar")).unwrap();
 /// untar(&work_dir.join("data.tar"), work_dir).unwrap();
 /// ```
+///
+/// # Errors
+///
+/// - `DatasetError::IoError` - The function cannot open or extract the archive.
 pub fn untar(file_path: &Path, extract_dir: &Path) -> Result<(), DatasetError> {
     let file = File::open(file_path)?;
     Archive::new(file).unpack(extract_dir)?;
@@ -291,28 +292,20 @@ pub fn untar(file_path: &Path, extract_dir: &Path) -> Result<(), DatasetError> {
     Ok(())
 }
 
-/// Extract a gzip-compressed tar (`.tar.gz` / `.tgz`) archive into a target directory.
-///
-/// This function combines the two layers of a gzipped tarball in one streaming pass. The bytes
-/// flow through [`flate2::read::GzDecoder`] (the gzip layer, as in [`gunzip`]), straight into
-/// [`tar::Archive`] (the tar layer, as in [`untar`]). This function never writes the intermediate
-/// uncompressed `.tar` to disk, so it suits large datasets distributed as `.tar.gz`.
-///
-/// This function unpacks the archive's entries **relative to** `extract_dir`, and creates that
-/// directory if needed. The [`tar`] crate rejects any entry whose path would escape
-/// `extract_dir`.
+/// Extract a gzip-compressed tar (`.tar.gz` or `.tgz`) archive into a target directory.
 ///
 /// # Parameters
 ///
-/// - `file_path` - Path to the `.tar.gz` (or `.tgz`) file to extract.
-/// - `extract_dir` - Directory to extract the archive contents into.
+/// - `file_path` - Path to the archive to extract.
+/// - `extract_dir` - Directory for the extracted files.
 ///
-/// # Errors
+/// # Notes
 ///
-/// - `DatasetError::IoError` - Returned when opening the source fails, the gzip
-///   stream is malformed, or the tar extraction fails.
+/// The function creates the target directory if necessary.
+/// The decoder reads the first gzip member.
 ///
-/// # Example
+/// # Examples
+///
 /// ```no_run
 /// use dataset_core::{download_to, untar_gz};
 /// use std::path::Path;
@@ -320,10 +313,18 @@ pub fn untar(file_path: &Path, extract_dir: &Path) -> Result<(), DatasetError> {
 /// let work_dir = Path::new("./untar_gz_example");
 /// std::fs::create_dir_all(work_dir).unwrap();
 ///
-/// // Download a gzip-compressed tarball. Then extract it in place.
+/// // Use the URL of a gzip-compressed tar archive. Extract it into the storage directory.
 /// download_to("https://example.com/data.tar.gz", work_dir, Some("data.tar.gz")).unwrap();
 /// untar_gz(&work_dir.join("data.tar.gz"), work_dir).unwrap();
 /// ```
+///
+/// # Errors
+///
+/// - `DatasetError::IoError` - The function cannot open the file, decompress the data, or extract the archive.
+///
+/// # Performance
+///
+/// The function extracts entries as it decompresses the archive and creates no intermediate `.tar` file.
 pub fn untar_gz(file_path: &Path, extract_dir: &Path) -> Result<(), DatasetError> {
     let input = File::open(file_path)?;
     let decoder = GzDecoder::new(input);
@@ -334,24 +335,14 @@ pub fn untar_gz(file_path: &Path, extract_dir: &Path) -> Result<(), DatasetError
 
 /// Create a temporary directory under the given parent directory.
 ///
-/// This is a small wrapper around [`tempfile::Builder`]. [`acquire_dataset`] uses it internally
-/// to keep intermediate download and extraction artifacts isolated. The [`tempfile::TempDir`]
-/// removes the directory automatically when it is dropped.
+/// The [`tempfile::TempDir`] removes the directory when it goes out of scope.
 fn create_temp_dir(tempdir_in: &Path) -> Result<tempfile::TempDir, DatasetError> {
     let temp_dir = tempfile::Builder::new().tempdir_in(tempdir_in)?;
 
     Ok(temp_dir)
 }
 
-/// Compute a file's SHA256 hash and return it as a lowercase hex string.
-///
-/// This function streams the file in 8 KiB chunks, so hashing a multi-gigabyte dataset costs
-/// no more memory than hashing a small one.
-///
-/// Use this function to **pin** a hash. Run it once against a freshly downloaded
-/// file. Paste the result into the `expected_sha256` value that you pass to
-/// [`acquire_dataset`]. To check a file against a hash you already have, use
-/// [`verify_sha256`] instead of comparing strings yourself.
+/// Compute the SHA-256 hash of a file.
 ///
 /// # Parameters
 ///
@@ -359,13 +350,10 @@ fn create_temp_dir(tempdir_in: &Path) -> Result<tempfile::TempDir, DatasetError>
 ///
 /// # Returns
 ///
-/// - `String` - The SHA256 digest as 64 lowercase hex characters.
+/// - `String` - The hash as 64 lowercase hexadecimal digits.
 ///
-/// # Errors
+/// # Examples
 ///
-/// - `DatasetError::IoError` - Returned when the function cannot open or read the file.
-///
-/// # Example
 /// ```no_run
 /// use dataset_core::sha256_file;
 /// use std::path::Path;
@@ -373,6 +361,14 @@ fn create_temp_dir(tempdir_in: &Path) -> Result<tempfile::TempDir, DatasetError>
 /// let digest = sha256_file(Path::new("./data/iris.csv")).unwrap();
 /// println!("pin this: {digest}");
 /// ```
+///
+/// # Errors
+///
+/// - `DatasetError::IoError` - The function cannot open or read the file.
+///
+/// # Performance
+///
+/// The function reads the file in chunks of up to 8 KiB.
 pub fn sha256_file(path: &Path) -> Result<String, DatasetError> {
     let mut file = File::open(path)?;
 
@@ -397,27 +393,19 @@ pub fn sha256_file(path: &Path) -> Result<String, DatasetError> {
     Ok(hex)
 }
 
-/// Verify that a file's SHA256 hash matches an expected value (case-insensitive).
-///
-/// This is the same check that [`acquire_dataset`] performs internally on cached and freshly
-/// prepared files. Callers that need to validate a file outside that workflow can use it too.
-/// Most commonly, this is a test that asserts the file on disk is the expected one. This
-/// function returns `true` when the computed hash matches `expected_hex`.
+/// Check whether the SHA-256 hash of a file matches an expected value.
 ///
 /// # Parameters
 ///
 /// - `path` - Path to the file to verify.
-/// - `expected_hex` - The expected SHA256 digest, in hex (either case).
+/// - `expected_hex` - The expected SHA-256 hash. The function accepts upper- and lowercase hexadecimal digits.
 ///
 /// # Returns
 ///
-/// - `bool` - `true` if the file's hash matches `expected_hex`, `false` otherwise.
+/// - `bool` - `true` if the hash matches, or `false` if it does not.
 ///
-/// # Errors
+/// # Examples
 ///
-/// - `DatasetError::IoError` - Returned when the function cannot open or read the file.
-///
-/// # Example
 /// ```no_run
 /// use dataset_core::verify_sha256;
 /// use std::path::Path;
@@ -426,20 +414,19 @@ pub fn sha256_file(path: &Path) -> Result<String, DatasetError> {
 ///
 /// assert!(verify_sha256(Path::new("./data/iris.csv"), IRIS_SHA256).unwrap());
 /// ```
+///
+/// # Errors
+///
+/// - `DatasetError::IoError` - The function cannot open or read the file.
+///
+/// # Performance
+///
+/// The function reads the file in chunks of up to 8 KiB.
 pub fn verify_sha256(path: &Path, expected_hex: &str) -> Result<bool, DatasetError> {
     Ok(sha256_file(path)?.eq_ignore_ascii_case(expected_hex))
 }
 
 /// Read a file as Latin-1 (ISO-8859-1) text.
-///
-/// This function maps every byte to the Unicode scalar with the same value. That is exactly
-/// what Latin-1 decoding means, and what scikit-learn does for the older text corpora. Unlike
-/// [`std::fs::read_to_string`], this function never fails on non-UTF-8 input, and it never
-/// replaces bytes with `U+FFFD`. The decoding is lossless and reversible, so a corpus whose
-/// encoding is unknown or mixed survives the round trip.
-///
-/// Use it for raw document collections (newsgroup posts, movie reviews, and so on) that predate
-/// UTF-8. For data you know is UTF-8, prefer `std::fs::read_to_string`.
 ///
 /// # Parameters
 ///
@@ -447,22 +434,31 @@ pub fn verify_sha256(path: &Path, expected_hex: &str) -> Result<bool, DatasetErr
 ///
 /// # Returns
 ///
-/// - `String` - The file's contents, decoded byte-for-byte as Latin-1.
+/// - `String` - The file contents as Latin-1 text.
 ///
-/// # Errors
+/// # Notes
 ///
-/// - `DatasetError::IoError` - Returned when the function cannot open or read the file.
+/// The function maps each byte to the Unicode character with the same value.
+/// All 256 byte values are valid in this encoding.
 ///
-/// # Example
+/// # Examples
+///
 /// ```no_run
 /// use dataset_core::read_latin1;
 /// use std::path::Path;
 ///
-/// // A byte that is invalid UTF-8 decodes to the matching Latin-1 character
-/// // instead of failing the read.
+/// // Each byte decodes to the Latin-1 character with the same value.
 /// let text = read_latin1(Path::new("./corpus/post_00001")).unwrap();
 /// assert!(!text.is_empty());
 /// ```
+///
+/// # Errors
+///
+/// - `DatasetError::IoError` - The function cannot open or read the file.
+///
+/// # Performance
+///
+/// The function reads the entire file into memory before it decodes the bytes.
 pub fn read_latin1(path: &Path) -> Result<String, DatasetError> {
     let bytes = std::fs::read(path)?;
 
@@ -471,16 +467,15 @@ pub fn read_latin1(path: &Path) -> Result<String, DatasetError> {
 
 /// State of the destination file for the dataset to cache.
 enum CacheState {
-    /// Destination file exists, and its hash matches if the caller gave one. The code
-    /// reuses the file without changes.
+    /// The destination exists and passes any requested hash check.
     Fresh,
-    /// Destination file exists, but its hash does not match. The code must replace it.
+    /// The destination exists and has an unexpected hash.
     Stale,
-    /// Destination file does not exist. The code must prepare a new file.
+    /// The destination does not exist.
     Missing,
 }
 
-/// Make sure `dir` exists, then classify the destination file `dst`.
+/// Create `dir` if necessary and check the state of `dst`.
 ///
 /// When `expected_sha256` is `None`, any existing file counts as [`CacheState::Fresh`].
 fn inspect_cache(
@@ -502,100 +497,53 @@ fn inspect_cache(
     }
 }
 
-/// Get a dataset file, using a preparation closure that the caller provides.
-///
-/// This is the single entry point for getting a dataset, and the recommended way to populate a
-/// storage directory. It checks whether it can reuse the destination file, and creates a
-/// temporary directory when it needs a new file. It then delegates file preparation to a
-/// closure that the caller provides. It optionally validates the prepared file with SHA256, and
-/// atomically moves it to the final destination.
-///
-/// The function itself does not perform network I/O. The `prepare_file` closure prepares the
-/// dataset file. This may include downloading the file, extracting archives, or locating files
-/// inside an extracted directory.
+/// Get a dataset file from the cache or prepare a new file.
 ///
 /// # Parameters
 ///
-/// - `dir` - Target storage directory path.
-/// - `filename` - Final dataset filename (stored as `dir/filename`).
-///   Include the file extension (for example, `"iris.csv"`).
-/// - `dataset_name` - Dataset name for error messages (for example, `"iris"`).
-/// - `expected_sha256` - Optional expected SHA256 hash of the dataset file. If `None`,
-///   the function accepts any existing file at the destination without validation, and
-///   newly prepared files skip SHA256 verification.
-/// - `prepare_file` - Closure that prepares the dataset file in the temporary directory.
-///   - Input: `temp_dir: &Path` - Path to the temporary directory. The caller should do
-///     file work inside this directory: the function cleans it up automatically when the
-///     closure returns. This is not a requirement. (The function moves the file to the
-///     final destination. It does not copy the file.)
-///   - Output: `Result<PathBuf, DatasetError>` - Path to the prepared dataset file (the
-///     function moves this file to `dir/filename`).
-///   - Responsibility: This closure can do any work needed to prepare the dataset file.
-///     This can include downloading it (use [`download_to`] from this crate), extracting
-///     archives (use [`unzip`] from this crate), or locating files inside extracted
-///     folders. The returned `PathBuf` must point to the final dataset file, ready for
-///     validation.
+/// - `dir` - Path to the storage directory.
+/// - `filename` - Name of the file in the cache, including its extension.
+/// - `dataset_name` - Dataset name to include in a hash mismatch error.
+/// - `expected_sha256` - The expected SHA-256 hash. Use `None` to skip verification.
+/// - `prepare_file` - A closure that takes the temporary directory path and returns the prepared file path.
 ///
 /// # Returns
 ///
-/// - `PathBuf` - Path to the final dataset file (`dir/filename`).
+/// - `PathBuf` - Path to the file in the cache.
+///
+/// # Notes
+///
+/// If a usable file exists, the function returns its path without calling `prepare_file`.
+/// Otherwise, the function creates a temporary directory under `dir` and calls `prepare_file`.
+/// The function checks the prepared file if you supply a hash.
+/// It removes any stale cache file before it moves the prepared file to its final path.
+/// The function cleans up the temporary directory when it returns.
+///
+/// # Examples
+///
+/// ```
+/// use dataset_core::acquire_dataset;
+///
+/// let dir = tempfile::tempdir().unwrap();
+/// let cached = acquire_dataset(
+///     dir.path().to_str().unwrap(),
+///     "sample.csv",
+///     "sample",
+///     None,
+///     |temp_dir| {
+///         let path = temp_dir.join("sample.csv");
+///         std::fs::write(&path, b"value\n42\n")?;
+///         Ok(path)
+///     },
+/// ).unwrap();
+/// assert_eq!(std::fs::read(cached).unwrap(), b"value\n42\n");
+/// ```
 ///
 /// # Errors
 ///
-/// - `DatasetError::IoError` - Returned when directory creation, file operations, or
-///   hash verification fails.
-/// - `DatasetError::Sha256ValidationFailed` - Returned when the caller provides
-///   `expected_sha256` and the prepared file's SHA256 hash does not match it.
-/// - Any error the `prepare_file` closure returns.
-///
-/// # Example
-/// ```no_run
-/// // Implement the file preparation process for the Iris dataset.
-///
-/// /// The URL for the Iris dataset.
-/// ///
-/// /// # Citation
-/// ///
-/// /// R. A. Fisher. "Iris," UCI Machine Learning Repository, \[Online\].
-/// /// Available: <https://doi.org/10.24432/C56C76>
-/// const IRIS_DATA_URL: &str = "https://gist.githubusercontent.com/curran/a08a1080b88344b0c8a7/raw/0e7a9b0a5d22642a06d3d5b9bcbad9890c8ee534/iris.csv";
-///
-/// /// The name of the Iris dataset file.
-/// const IRIS_FILENAME: &str = "iris.csv";
-///
-/// /// The SHA256 hash of the Iris dataset file.
-/// const IRIS_SHA256: &str = "c52742e50315a99f956a383faedf7575552675f6409ef0f9a47076dd08479930";
-///
-/// /// The name of the dataset.
-/// const IRIS_DATASET_NAME: &str = "iris";
-///
-/// use dataset_core::acquire_dataset;
-/// use dataset_core::download_to;
-///
-/// fn main() {
-///     let dir = "./somewhere";
-///
-///     let file_path = acquire_dataset(
-///         // Target storage directory path
-///         dir,
-///         // Final dataset filename (stored as `dir/filename`)
-///         IRIS_FILENAME,
-///         // Dataset name for error messages
-///         IRIS_DATASET_NAME,
-///         // Expected SHA256 hash of the dataset file
-///         Some(IRIS_SHA256),
-///         // Closure that prepares the dataset file in the temporary directory
-///         |temp_path| {
-///             // Download the dataset into the temporary directory
-///             download_to(IRIS_DATA_URL, temp_path, None)?;
-///             Ok(temp_path.join(IRIS_FILENAME))
-///         },
-///     ).unwrap();
-///
-///     // `file_path` is now the path to the Iris dataset file.
-///     // Use it to locate or parse the dataset.
-/// }
-/// ```
+/// - `DatasetError::IoError` - The function cannot create a directory, read a file, or move or remove a file.
+/// - `DatasetError::ValidationError` - The hash of the prepared file does not match the expected hash.
+/// - `DatasetError` - The error from `prepare_file` if it fails.
 pub fn acquire_dataset<F>(
     dir: &str,
     filename: &str,
@@ -615,12 +563,11 @@ where
         return Ok(dst);
     }
 
-    // The temporary directory cleans up on drop, including when the code
-    // returns early below.
+    // Dropping the temporary directory also cleans it up on error.
     let temp_dir = create_temp_dir(dir_path)?;
     let src = prepare_file(temp_dir.path())?;
 
-    // Validate the freshly prepared file before it lands at the final path.
+    // Verify the prepared file before changing the destination.
     if let Some(hash) = expected_sha256
         && !verify_sha256(&src, hash)?
     {
@@ -630,7 +577,7 @@ where
         ));
     }
 
-    // The code must remove a stale file first: `fs::rename` does not overwrite on all platforms.
+    // Some platforms require removal of the stale file before renaming.
     if matches!(state, CacheState::Stale) {
         std::fs::remove_file(&dst)?;
     }
@@ -639,20 +586,22 @@ where
     Ok(dst)
 }
 
+/// Unit tests for file utilities.
+/// Covers archive extraction, file hashing, cache state, and retry errors.
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs::{self, File, create_dir_all, remove_dir_all};
     use std::io::Write;
 
-    /// SHA256 of "hello world"
+    /// SHA-256 hash of "hello world".
     const HELLO_WORLD_SHA256: &str =
         "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9";
 
-    /// SHA256 of an empty file
+    /// SHA-256 hash of an empty file.
     const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
-    /// All-zero hash (always wrong)
+    /// A SHA-256 hash with 64 zero digits for mismatch tests.
     const ZERO_SHA256: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
     #[test]
@@ -911,7 +860,7 @@ mod tests {
         let payload = vec![0xABu8; 8192 * 3 + 17];
         fs::write(&path, &payload).unwrap();
 
-        // The streamed digest must equal the one-shot digest of the same bytes.
+        // Compare the streamed hash with the hash of the entire input.
         let expected = {
             let mut hasher = Sha256::new();
             hasher.update(&payload);
@@ -942,7 +891,7 @@ mod tests {
 
         let text = read_latin1(&path).unwrap();
 
-        // One character per source byte, each with the byte's own scalar value.
+        // Expect 1 character per input byte, with the same numeric value.
         assert_eq!(text.chars().count(), 256);
         for (i, c) in text.chars().enumerate() {
             assert_eq!(c as u32, i as u32, "byte {i} decoded to {c:?}");
@@ -973,8 +922,7 @@ mod tests {
         let dir = "./test_download_to_with_retries_does_not_retry_unusable_url";
         create_dir_all(dir).unwrap();
 
-        // A URL ending in `/` yields no filename. A retry cannot fix that, so this must
-        // fail immediately instead of sleeping through the retry schedule.
+        // A URL ending in `/` has no file name. Expect an error before the initial retry.
         let started = std::time::Instant::now();
         let result = download_to_with_retries("https://x.test/a/", Path::new(dir), None, 5);
 
@@ -1024,26 +972,26 @@ mod tests {
         let dst = dir_path.join("data.txt");
         let _ = remove_dir_all(dir);
 
-        // Missing: the code creates the directory on demand. The file is absent.
+        // Expect a new directory with no file.
         assert!(matches!(
             inspect_cache(dir_path, &dst, None).unwrap(),
             CacheState::Missing
         ));
         assert!(dir_path.exists());
 
-        // Fresh: file present, hash matches.
+        // Expect a matching hash.
         fs::write(&dst, b"hello world").unwrap();
         assert!(matches!(
             inspect_cache(dir_path, &dst, Some(HELLO_WORLD_SHA256)).unwrap(),
             CacheState::Fresh
         ));
-        // Fresh: no hash requested.
+        // Expect the check to accept the file without a hash.
         assert!(matches!(
             inspect_cache(dir_path, &dst, None).unwrap(),
             CacheState::Fresh
         ));
 
-        // Stale: file present but hash mismatches.
+        // Expect a stale file when the hash does not match.
         assert!(matches!(
             inspect_cache(dir_path, &dst, Some(ZERO_SHA256)).unwrap(),
             CacheState::Stale

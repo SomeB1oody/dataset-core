@@ -1,8 +1,8 @@
 //! Integration tests for the `Dataset<T, E>` container.
 //!
-//! These tests use only the public API. They do not need the `utils` feature.
-//! They test the lazy-loading contract, the cache-invalidating operations, and
-//! the guarantee that `load` runs the loader at most once across threads.
+//! These tests use the public API without the `utils` feature.
+//! They check when the loader runs and which operations clear the cache.
+//! They also check that concurrent calls share the result of 1 successful load.
 
 use dataset_core::Dataset;
 use std::sync::Arc;
@@ -48,7 +48,7 @@ fn concurrent_loads_run_the_loader_once() {
         "./unused_dir",
         move |_| {
             loader_calls.fetch_add(1, Ordering::SeqCst);
-            // The sleep widens the window in which a second thread could start its own load.
+            // The delay gives another thread time to enter `load`.
             std::thread::sleep(std::time::Duration::from_millis(50));
             Ok(42)
         },
@@ -65,8 +65,6 @@ fn concurrent_loads_run_the_loader_once() {
         assert_eq!(handle.join().unwrap(), 42);
     }
 
-    // Without serialization, every thread would start its own load. For a real
-    // loader, that means downloading the same file `THREADS` times.
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
@@ -94,7 +92,7 @@ fn failed_load_is_not_cached() {
 fn load_mut_loads_then_edits_in_place() {
     let (mut dataset, calls) = counting_dataset();
 
-    // Unlike `get_mut`, this loads rather than returning `None`.
+    // `load_mut` runs the loader when the cache is empty.
     *dataset.load_mut().unwrap() = 99;
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 

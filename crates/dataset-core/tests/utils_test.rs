@@ -1,3 +1,8 @@
+//! Integration tests for the public file utilities.
+//!
+//! These tests require the `utils` feature. They check archive extraction, file caching, and download behavior.
+//! The download test requests a remote file. The other tests create their own input files.
+
 #![cfg(feature = "utils")]
 
 use dataset_core::utils::{acquire_dataset, download_to, gunzip, unzip};
@@ -9,10 +14,10 @@ use std::path::Path;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
-/// SHA256 of "hello world"
+/// SHA-256 hash of "hello world".
 const HELLO_WORLD_SHA256: &str = "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9";
 
-/// All-zero hash (always wrong)
+/// A SHA-256 hash with 64 zero digits for mismatch tests.
 const ZERO_SHA256: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 fn create_zip(zip_path: &Path, entries: &[(&str, &[u8])]) {
@@ -66,8 +71,7 @@ fn test_gunzip_invalid_stream_errors() {
     create_dir_all(dir).unwrap();
     let dir_path = Path::new(dir);
 
-    // The bytes are plain text, not a gzip stream. Decompression must fail
-    // here, not succeed silently.
+    // Use plain text to check the error for invalid gzip input.
     let bogus = dir_path.join("not_really.gz");
     fs::write(&bogus, b"this is not a gzip stream").unwrap();
 
@@ -266,7 +270,7 @@ fn test_acquire_dataset_overwrites_stale_file() {
 
 #[test]
 fn test_acquire_dataset_creates_directory() {
-    // dir does not exist yet. acquire_dataset must create it.
+    // Leave the directory absent to check that `acquire_dataset` creates it.
     let dir = "./test_acquire_dataset_creates_directory";
 
     let result = acquire_dataset(dir, "output.txt", "test_dataset", None, |temp_path| {
