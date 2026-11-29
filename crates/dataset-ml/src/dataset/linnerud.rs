@@ -1,16 +1,10 @@
-//! Linnerud dataset (scikit-learn `load_linnerud`).
+//! Linnerud dataset.
 //!
-//! Dr. A. C. Linnerud collected this small multi-output regression dataset at
-//! North Carolina State University. He measured three exercise variables and
-//! three physiological variables on 20 middle-aged men in a fitness club. The
-//! task is to predict the three physiological measurements from the three
-//! exercise measurements (multi-output regression).
+//! A. C. Linnerud collected 3 exercise and 3 physiological measurements for each of 20 men.
+//! The task is to predict the physiological measurements from the exercise measurements.
+//! The loader reads the exercise and physiological data from separate whitespace-delimited files.
 //!
-//! This loader reproduces scikit-learn's `load_linnerud()` output. Scikit-learn
-//! distributes the two underlying files: the whitespace-separated
-//! `linnerud_exercise.csv` and `linnerud_physiological.csv`.
-//!
-//! **Columns (6):** in scikit-learn column order
+//! **Columns (6):**
 //!
 //! | Name     | Type      | Description             |
 //! |----------|-----------|-------------------------|
@@ -21,16 +15,15 @@
 //! | `Waist`  | `Numeric` | waist circumference     |
 //! | `Pulse`  | `Numeric` | resting pulse           |
 //!
-//! The source designates the three exercise measurements as the inputs
-//! ([`Linnerud::FEATURE_NAMES`](crate::Linnerud::FEATURE_NAMES)) and the three physiological measurements as
+//! The source designates the 3 exercise measurements as the inputs
+//! ([`Linnerud::FEATURE_NAMES`](crate::Linnerud::FEATURE_NAMES)) and the 3 physiological measurements as
 //! the labels ([`Linnerud::TARGET_NAMES`](crate::Linnerud::TARGET_NAMES)).
 //!
 //! **Samples:** 20
 //! **Application:** Multi-output regression / fitness modeling
 //!
-//! **Source:** Tenenhaus, M. (1998), *La régression PLS: théorie et pratique*,
-//! Paris: Editions Technip. Distributed with scikit-learn as
-//! `linnerud_exercise.csv` and `linnerud_physiological.csv`.
+//! **Source:** Tenenhaus, M. (1998), *La regression PLS: theorie et pratique*,
+//! Paris: Editions Technip.
 
 use crate::DOWNLOAD_RETRIES;
 use crate::table::{Column, ColumnData, Table};
@@ -39,10 +32,10 @@ use dataset_core::{Dataset, DatasetError, acquire_dataset, download_to_with_retr
 use ndarray::Array1;
 use std::path::Path;
 
-/// The URL for the Linnerud exercise (feature) file that scikit-learn distributes.
+/// URL of the Linnerud exercise (feature) file.
 const LINNERUD_EXERCISE_URL: &str = "https://raw.githubusercontent.com/scikit-learn/scikit-learn/main/sklearn/datasets/data/linnerud_exercise.csv";
 
-/// The URL for the Linnerud physiological (target) file that scikit-learn distributes.
+/// URL of the Linnerud physiological (target) file.
 const LINNERUD_PHYSIOLOGICAL_URL: &str = "https://raw.githubusercontent.com/scikit-learn/scikit-learn/main/sklearn/datasets/data/linnerud_physiological.csv";
 
 /// The cache filename for the Linnerud exercise (feature) file.
@@ -51,25 +44,24 @@ const LINNERUD_EXERCISE_FILENAME: &str = "linnerud_exercise.csv";
 /// The cache filename for the Linnerud physiological (target) file.
 const LINNERUD_PHYSIOLOGICAL_FILENAME: &str = "linnerud_physiological.csv";
 
-/// The SHA256 hash of the Linnerud exercise (feature) file.
+/// The SHA-256 hash of the Linnerud exercise (feature) file.
 const LINNERUD_EXERCISE_SHA256: &str =
     "cb8d8c24937643fa2459682efb86c5e667bcd6dd93109eef81964d9e9f11bf8c";
 
-/// The SHA256 hash of the Linnerud physiological (target) file.
+/// The SHA-256 hash of the Linnerud physiological (target) file.
 const LINNERUD_PHYSIOLOGICAL_SHA256: &str =
     "2bf7e05c1cd7d0adf0eca1e456941f624bed0a4fc96694d60d0ff7853ec5fcf7";
 
 /// The name of the dataset.
 const LINNERUD_DATASET_NAME: &str = "linnerud";
 
-/// The number of columns in each of the two files (exercise: 3, physiological: 3).
+/// The number of columns in each of the 2 files (exercise: 3, physiological: 3).
 const N_COLUMNS: usize = 3;
 
 /// Parse one of the Linnerud whitespace-separated files into named columns.
 ///
-/// The files have a single header row (column names) followed by 20 data rows,
-/// each holding exactly [`N_COLUMNS`] whitespace-separated numeric values. The
-/// function skips the header and splits every data row on arbitrary whitespace.
+/// Each file starts with 1 header row, followed by 20 rows of data.
+/// Each data row contains 3 numeric values.
 ///
 /// # Parameters
 ///
@@ -122,52 +114,42 @@ fn parse_linnerud_file(
         .collect())
 }
 
-/// A struct that represents the Linnerud dataset with lazy loading.
+/// Loader for the Linnerud dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::linnerud)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// The Linnerud dataset records three exercise variables and three physiological
-/// variables, measured on 20 middle-aged men in a fitness club. This loader
-/// reproduces scikit-learn's `load_linnerud()` output. Three target columns
-/// make this a multi-output regression task.
+/// The Linnerud dataset records exercise and physiological measurements for 20 middle-aged men in
+/// a fitness club. It has 3 exercise features and 3 physiological targets. The 3 targets make this
+/// a multi-output regression task.
 ///
-/// # Columns
+/// ## Columns
 ///
-/// | Name     | Type      | Description             |
-/// |----------|-----------|-------------------------|
-/// | `Chins`  | `Numeric` | number of chin-ups      |
-/// | `Situps` | `Numeric` | number of sit-ups       |
-/// | `Jumps`  | `Numeric` | number of jumping jacks |
-/// | `Weight` | `Numeric` | body weight             |
-/// | `Waist`  | `Numeric` | waist circumference     |
-/// | `Pulse`  | `Numeric` | resting pulse           |
+/// | Name | Type | Description |
+/// |------|------|-------------|
+/// | `Chins` | `Numeric` | number of chin-ups |
+/// | `Situps` | `Numeric` | number of sit-ups |
+/// | `Jumps` | `Numeric` | number of jumping jacks |
+/// | `Weight` | `Numeric` | body weight |
+/// | `Waist` | `Numeric` | waist circumference |
+/// | `Pulse` | `Numeric` | resting pulse |
 ///
-/// The source designates the three exercise measurements as the inputs
-/// ([`Linnerud::FEATURE_NAMES`]) and the three physiological measurements as
-/// the labels ([`Linnerud::TARGET_NAMES`]).
+/// [`Linnerud::FEATURE_NAMES`] names the 3 exercise measurements.
+/// [`Linnerud::TARGET_NAMES`] names the 3 physiological measurements.
 ///
-/// See more information at <https://scikit-learn.org/stable/datasets/toy_dataset.html#linnerrud-dataset>
+/// ## Citation
 ///
-/// # Citation
+/// M. Tenenhaus (1998). *La regression PLS: theorie et pratique*. Paris, Editions Technip.
+/// The source files are `linnerud_exercise.csv` and `linnerud_physiological.csv`.
 ///
-/// M. Tenenhaus, *La régression PLS: théorie et pratique*. Paris: Editions
-/// Technip, 1998. Distributed with scikit-learn as `linnerud_exercise.csv` and
-/// `linnerud_physiological.csv`.
+/// # Examples
 ///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::Linnerud;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./linnerud";
 ///
 /// let mut dataset = Linnerud::new(download_dir);
@@ -176,20 +158,15 @@ fn parse_linnerud_file(
 /// assert_eq!(table.n_samples(), 20);
 /// assert_eq!(table.n_columns(), 6);
 ///
-/// // Ask for the feature matrix when you want it.
 /// let features = table.numeric_matrix(&Linnerud::FEATURE_NAMES).unwrap();
 /// assert_eq!(features.shape(), &[20, 3]);
 ///
-/// // The three target columns form the multi-output target matrix.
 /// let targets = table.numeric_matrix(&Linnerud::TARGET_NAMES).unwrap();
 /// assert_eq!(targets.shape(), &[20, 3]);
 ///
-/// // Reach one column by name.
 /// let weight = table.column("Weight").unwrap().as_numeric().unwrap();
 /// assert_eq!(weight.len(), 20);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("Chins") {
 ///         if let dataset_ml::ColumnData::Numeric(values) = column.data_mut() {
@@ -199,18 +176,15 @@ fn parse_linnerud_file(
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 20);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 20);
 /// ```
 #[derive(Debug)]
 pub struct Linnerud {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -222,9 +196,6 @@ impl Linnerud {
     pub const TARGET_NAMES: [&'static str; N_COLUMNS] = ["Weight", "Waist", "Pulse"];
 
     /// Create a new Linnerud instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -241,7 +212,7 @@ impl Linnerud {
 
     /// Get and parse the Linnerud dataset.
     fn load_data(dir: &str) -> Result<Table, DatasetError> {
-        // The exercise and physiological measurements live in two separate files.
+        // The exercise and physiological measurements live in 2 separate files.
         // The loader gets and verifies each file independently with SHA-256.
         let exercise_path = acquire_dataset(
             dir,
@@ -285,67 +256,58 @@ impl Linnerud {
         Table::new(LINNERUD_DATASET_NAME, columns)
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table. Load it if the cache is empty.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 20 samples and 6 columns.
+    /// - `&Table` - Reference to the cached table.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File I/O operations fail
-    /// - Data format is invalid (wrong number of columns, unparseable values)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`Linnerud::data`], this method never runs the loader. If the data
-    /// has not loaded yet, it returns `None` instead of downloading and parsing
-    /// it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`Linnerud::data`] or
-    /// [`Linnerud::get_data`] see them.
-    ///
-    /// Like [`Linnerud::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`Linnerud::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 20 samples and 6 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -354,19 +316,23 @@ impl Linnerud {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 20 samples and 6 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

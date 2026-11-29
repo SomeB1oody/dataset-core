@@ -1,5 +1,12 @@
+//! Integration tests for the 20 Newsgroups dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! They also check the dataset subsets.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -10,16 +17,16 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// SHA256 of the cached 20 Newsgroups archive (`20news-bydate.tar.gz`).
+/// SHA-256 of the cached 20 Newsgroups archive (`20news-bydate.tar.gz`).
 const NEWSGROUPS20_SHA256: &str =
     "8f1b2514ca22a5ade8fbb9cfa5727df95fa587f4c87b786e15c759fa66d95610";
 
-/// Sample counts for the three subsets.
+/// Sample counts for the 3 subsets.
 const N_TRAIN: usize = 11_314;
 const N_TEST: usize = 7_532;
 const N_ALL: usize = 18_846;
 
-/// The two column names, in source order.
+/// The 2 column names, in source order.
 const COLUMN_NAMES: [&str; 2] = ["text", "label"];
 
 /// The 20 newsgroup category names.
@@ -46,8 +53,7 @@ const CATEGORIES: [&str; 20] = [
     "talk.religion.misc",
 ];
 
-/// Assert the column layout the documentation states: two columns, one text
-/// feature and one string target.
+/// Check the column layout for 2 columns, 1 text feature and 1 string target.
 fn assert_newsgroups20_schema(table: &Table) {
     // Every name in the loader's constants reaches a real column.
     for name in Newsgroups20::FEATURE_NAMES {
@@ -78,9 +84,8 @@ fn assert_newsgroups20_schema(table: &Table) {
     assert!(matches!(label.data(), ColumnData::String(_)));
 }
 
-/// Assert the train-partition invariants: the column layout, the sample count,
-/// all 20 categories with a known per-class count, non-empty posts, and the first
-/// document. The deterministic lexicographic walk fixes this first document.
+/// Check the column layout, sample count, category counts, and first document in the training
+/// partition. Every post must contain text.
 fn assert_newsgroups20_train_semantics(table: &Table) {
     assert_eq!(table.n_samples(), N_TRAIN);
     assert_newsgroups20_schema(table);
@@ -130,10 +135,10 @@ fn assert_newsgroups20_train_semantics(table: &Table) {
 }
 
 #[test]
-// Verifies that the 20 Newsgroups train partition loads with the correct column
-// layout, sample count, categories, per-class counts, and non-empty posts.
+// Checks the training partition for the expected columns, sample count, and category counts. It
+// also checks that each post contains text.
 fn test_load_newsgroups20() {
-    // If the directory does not exist, the code creates it.
+    // The loader creates the directory if necessary.
     let download_dir = "./test_load_newsgroups20";
 
     let dataset = Newsgroups20::new(download_dir);
@@ -202,8 +207,7 @@ fn test_newsgroups20_no_need_download() {
 }
 
 #[test]
-// Verifies that the loader detects a corrupt or fake archive and overwrites it
-// with the real one.
+// Verifies that the loader replaces a corrupt cached archive.
 fn test_newsgroups20_overwrite() {
     let download_dir = "./test_newsgroups20_overwrite";
     let download_dir_path = Path::new(download_dir);
@@ -235,12 +239,12 @@ fn test_newsgroups20_into_data() {
 
     let dataset = Newsgroups20::new(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // into_data() consumes `dataset`. The returned table is fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_eq!(table.n_samples(), N_TRAIN);
     assert_newsgroups20_schema(&table);
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::String(values)) = table.column_mut("text").map(|c| c.data_mut()) {
         values[0] = "cleaned text".to_string();
     }
@@ -261,23 +265,22 @@ fn test_newsgroups20_take_data() {
     let table = dataset.take_data().unwrap();
     assert_eq!(table.n_samples(), N_TRAIN);
 
-    // After take_data, the instance resets to unloaded but stays usable. The next
-    // access reloads the data (from the cached archive) and yields the same shape.
+    // `take_data` clears the in-memory table. The next load uses the cached archive.
     assert_eq!(dataset.data().unwrap().n_samples(), N_TRAIN);
 
     remove_dir_all(download_dir).unwrap();
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_newsgroups20_get_data() {
     let download_dir = "./test_newsgroups20_get_data";
 
     let dataset = Newsgroups20::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
-    // After loading, get_data() returns the cached reference.
+    // After a load, `get_data` returns a reference to the cached table.
     dataset.data().unwrap();
     assert_eq!(dataset.get_data().unwrap().n_samples(), N_TRAIN);
 
@@ -290,10 +293,10 @@ fn test_newsgroups20_get_data_mut() {
     let download_dir = "./test_newsgroups20_get_data_mut";
 
     let mut dataset = Newsgroups20::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
-    // The mutation happens in place. It needs no clone and no reload.
+    // The caller edits the cached table in place.
     dataset.data().unwrap();
     if let Some(table) = dataset.get_data_mut()
         && let Some(ColumnData::String(values)) = table.column_mut("text").map(|c| c.data_mut())
@@ -301,7 +304,7 @@ fn test_newsgroups20_get_data_mut() {
         values[0] = "normalized".to_string();
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(
         table.column("text").unwrap().as_string().unwrap()[0],

@@ -1,8 +1,8 @@
 //! YouTube Spam Collection dataset.
 //!
 //! This is a set of YouTube comments, tagged as legitimate (`ham`) or spam. The
-//! comments come from the comment sections of five popular music videos,
-//! collected for spam research. Each sample is one raw comment body. Vectorize
+//! comments come from the comment sections of 5 popular music videos,
+//! collected for spam research. Each sample is 1 raw comment body. Vectorize
 //! the text yourself (bag-of-words, TF-IDF, embeddings, and so on) before you
 //! use it as model input.
 //!
@@ -43,8 +43,7 @@ const YOUTUBE_SPAM_DATA_URL: &str = "https://archive.ics.uci.edu/ml/machine-lear
 /// The name of the downloaded ZIP archive (inside the temp dir).
 const YOUTUBE_SPAM_ZIP_FILENAME: &str = "YouTube-Spam-Collection-v1.zip";
 
-/// The five per-video CSV files inside the ZIP archive, in the fixed order
-/// the loader concatenates them into the cached corpus.
+/// CSV filenames in the order the loader combines them.
 const YOUTUBE_SPAM_SOURCE_FILENAMES: [&str; 5] = [
     "Youtube01-Psy.csv",
     "Youtube02-KatyPerry.csv",
@@ -53,11 +52,11 @@ const YOUTUBE_SPAM_SOURCE_FILENAMES: [&str; 5] = [
     "Youtube05-Shakira.csv",
 ];
 
-/// The name of the cached YouTube Spam dataset file (the five per-video CSVs
+/// The name of the cached YouTube Spam dataset file (the 5 per-video CSVs
 /// concatenated in order).
 const YOUTUBE_SPAM_FILENAME: &str = "youtube_spam.csv";
 
-/// The SHA256 hash of the cached YouTube Spam dataset file (the five source CSVs
+/// The SHA-256 hash of the cached YouTube Spam dataset file (the 5 source CSVs
 /// concatenated in order).
 const YOUTUBE_SPAM_SHA256: &str =
     "f172e32ca7b4ecadb926df0c836dbe6c6485c519a47a5e7d7f719f2b3553906b";
@@ -77,57 +76,42 @@ const CONTENT_COLUMN: usize = 3;
 /// Source column index of the class label (`CLASS`).
 const CLASS_COLUMN: usize = 4;
 
-/// A struct that represents the YouTube Spam Collection dataset with lazy
-/// loading.
+/// Loader for the YouTube Spam Collection dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::youtube_spam)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// The YouTube Spam Collection contains 1,956 real comments from five popular
-/// YouTube videos. The videos are music clips by Psy, Katy Perry, LMFAO, Eminem,
-/// and Shakira, five of the ten most-viewed videos during the second half of
-/// 2015. Researchers manually tagged each comment as either `ham` (legitimate)
-/// or `spam`. This dataset is a standard benchmark for text classification, and
-/// a sibling of the SMS Spam Collection by the same authors.
+/// The YouTube Spam Collection contains 1,956 comments from 5 popular music videos by Psy, Katy
+/// Perry, LMFAO, Eminem, and Shakira. The videos were among the 10 most viewed in the second half
+/// of 2015. Researchers assigned each comment a label of `ham` for legitimate comments or `spam`.
+/// The task is to classify each comment by label.
 ///
-/// # Columns
+/// ## Columns
 ///
-/// | Name    | Type     | Description                                |
-/// |---------|----------|--------------------------------------------|
-/// | `text`  | `String` | the raw comment body (source `CONTENT`)    |
+/// | Name | Type | Description |
+/// | --- | --- | --- |
+/// | `text` | `String` | raw comment body (source `CONTENT`) |
 /// | `label` | `String` | `ham` (source `CLASS` `0`) or `spam` (`1`) |
 ///
-/// The source designates the comment text as the input
-/// ([`YoutubeSpam::FEATURE_NAMES`]) and the tag as the label
-/// ([`YoutubeSpam::TARGET`]).
+/// [`Self::FEATURE_NAMES`] lists the comment text as input. [`Self::TARGET`] gives the comment
+/// label. The table has no missing values.
 ///
-/// Missing values: none.
+/// The loader reads `CONTENT` and `CLASS` from the source. The source also lists `COMMENT_ID`,
+/// `AUTHOR`, and `DATE`. Convert the comment text to numeric features before use as model input.
 ///
-/// The source also holds `COMMENT_ID`, `AUTHOR`, and `DATE`. The table does not
-/// carry them. The `text` column holds whole documents, not numbers. Vectorize
-/// the comments yourself (bag-of-words, TF-IDF, embeddings, and so on) before
-/// you use them as model input.
+/// ## Citation
 ///
-/// See more information at <https://archive.ics.uci.edu/dataset/380/youtube+spam+collection>.
+/// Alberto, T., Lochter, J., and Almeida, T. (2017).
+/// [YouTube Spam Collection](https://doi.org/10.24432/C5F591), UCI Machine Learning Repository.
 ///
-/// # Citation
+/// # Examples
 ///
-/// Alberto, T., Lochter, J. & Almeida, T. (2017). YouTube Spam Collection
-/// \[Dataset\]. UCI Machine Learning Repository. <https://doi.org/10.24432/C5F591>
-///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::YoutubeSpam;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./youtube_spam";
 ///
 /// let mut dataset = YoutubeSpam::new(download_dir);
@@ -136,14 +120,11 @@ const CLASS_COLUMN: usize = 4;
 /// assert_eq!(table.n_samples(), 1956);
 /// assert_eq!(table.n_columns(), 2);
 ///
-/// // Reach one column by name.
 /// let texts = table.column(YoutubeSpam::FEATURE_NAMES[0]).unwrap().as_string().unwrap();
 /// assert_eq!(texts.len(), 1956);
 /// let labels = table.column(YoutubeSpam::TARGET).unwrap().as_string().unwrap();
 /// assert_eq!(labels[0], "spam");
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("text") {
 ///         if let dataset_ml::ColumnData::String(values) = column.data_mut() {
@@ -153,18 +134,15 @@ const CLASS_COLUMN: usize = 4;
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 1956);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 1956);
 /// ```
 #[derive(Debug)]
 pub struct YoutubeSpam {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -176,9 +154,6 @@ impl YoutubeSpam {
     pub const TARGET: &'static str = "label";
 
     /// Create a new YoutubeSpam instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -195,8 +170,8 @@ impl YoutubeSpam {
 
     /// Get and parse the YouTube Spam dataset.
     fn load_data(dir: &str) -> Result<Table, DatasetError> {
-        // Download the ZIP, extract it, and concatenate the five per-video CSVs,
-        // in a fixed order, into one corpus file. This lets one pinned SHA-256
+        // Download the ZIP, extract it, and concatenate the 5 per-video CSVs,
+        // in a fixed order, into one corpus file. This lets 1 pinned SHA-256
         // cover the whole dataset. The loader caches the result as
         // `youtube_spam.csv`.
         let file_path = acquire_dataset(
@@ -213,7 +188,7 @@ impl YoutubeSpam {
                 )?;
                 unzip(&temp_path.join(YOUTUBE_SPAM_ZIP_FILENAME), temp_path)?;
 
-                // Concatenate the raw bytes of the five source CSVs in order. Each
+                // Concatenate the raw bytes of the 5 source CSVs in order. Each
                 // file ends with a newline, so the byte concatenation is a valid
                 // CSV whose SHA-256 is stable across platforms.
                 let combined_path = temp_path.join(YOUTUBE_SPAM_FILENAME);
@@ -228,11 +203,8 @@ impl YoutubeSpam {
             },
         )?;
 
-        // The corpus is a standard comma-separated CSV with quoted fields (one
-        // comment even contains an embedded newline), so quote handling stays
-        // enabled. Because the five concatenated files each keep their own header
-        // row, the code skips headers by hand instead of using `has_headers(true)`.
-        // That option would skip only the first header row.
+        // Keep CSV quote handling because a comment can contain a newline.
+        // Skip each of the 5 headers when reading the combined file.
         let file = File::open(&file_path)?;
         let mut rdr = ReaderBuilder::new().has_headers(false).from_reader(file);
 
@@ -258,7 +230,7 @@ impl YoutubeSpam {
                 ));
             }
 
-            // Each of the five concatenated files starts with the same header row.
+            // Each of the 5 concatenated files starts with the same header row.
             // Skip every occurrence of it.
             if &record[0] == "COMMENT_ID" {
                 continue;
@@ -296,68 +268,64 @@ impl YoutubeSpam {
         )
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 1,956 samples and 2 columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File extraction or I/O operations fail
-    /// - Data format is invalid (wrong number of columns, or an invalid label)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`YoutubeSpam::data`], this method never runs the loader. If the
-    /// data has not loaded yet, it returns `None` instead of downloading and
-    /// parsing it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`YoutubeSpam::data`] or
-    /// [`YoutubeSpam::get_data`] see them.
-    ///
-    /// Like [`YoutubeSpam::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`YoutubeSpam::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 1,956 samples and 2 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file extraction, I/O,
-    /// or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -366,20 +334,24 @@ impl YoutubeSpam {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 1,956 samples and 2 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file extraction, I/O,
-    /// or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

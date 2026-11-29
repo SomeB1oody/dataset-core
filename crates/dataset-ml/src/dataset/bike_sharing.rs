@@ -1,12 +1,12 @@
 //! Bike Sharing dataset.
 //!
 //! Rental counts of the Capital Bikeshare system in Washington, D.C., over the
-//! two years 2011 and 2012. Each record also carries the weather and the season
+//! 2 years 2011 and 2012. Each record also carries the weather and the season
 //! of its period. The task is to predict the rental count from the calendar and
 //! weather attributes. Each sample carries its calendar date, and the rows stay
 //! in chronological order.
 //!
-//! The one source archive holds two aggregations of the same rental log. Each
+//! The one source archive holds 2 aggregations of the same rental log. Each
 //! one has its own loader:
 //!
 //! - `bike_sharing_hourly::BikeSharingHourly` - 17,379 hourly records
@@ -25,20 +25,19 @@
 //! | `weekday`    | `Numeric` | `0` = Sunday to `6` = Saturday  |
 //! | `workingday` | `Numeric` | `1` on a day that is neither a weekend nor a holiday, else `0` |
 //! | `weathersit` | `Numeric` | `1` = clear, `2` = mist, `3` = light rain or snow, `4` = heavy rain or snow |
-//! | `temp`       | `Numeric` | temperature in Celsius, divided by 41 |
-//! | `atemp`      | `Numeric` | apparent temperature in Celsius, divided by 50 |
+//! | `temp`       | `Numeric` | normalized air temperature |
+//! | `atemp`      | `Numeric` | normalized apparent temperature |
 //! | `hum`        | `Numeric` | humidity, divided by 100        |
 //! | `windspeed`  | `Numeric` | wind speed, divided by 67       |
 //! | `casual`     | `Numeric` | rentals by users without a membership |
 //! | `registered` | `Numeric` | rentals by members              |
 //! | `cnt`        | `Numeric` | total rentals, the sum of `casual` and `registered` |
 //!
-//! The source designates the weather and calendar columns as the inputs
-//! (`FEATURE_NAMES` on each loader) and `casual`, `registered`, and `cnt` as
-//! the labels (`TARGET_NAMES` on each loader).
+//! Each loader lists the inputs in `FEATURE_NAMES`.
+//! The labels are `casual`, `registered`, and `cnt`. The loader lists them in `TARGET_NAMES`.
 //!
 //! Both subsets span `2011-01-01` to `2012-12-31`. The source normalizes
-//! `temp`, `atemp`, `hum`, and `windspeed` to `[0, 1]`. The three targets make
+//! `temp`, `atemp`, `hum`, and `windspeed` to `[0, 1]`. The 3 targets make
 //! a multi-output target.
 //!
 //! **Samples:**
@@ -47,15 +46,15 @@
 //!
 //! **Application:** Regression / demand forecasting
 //!
-//! **Missing values:** none. No field is empty in either subset. The hourly
-//! subset holds 17,379 of the 17,544 hours of the two years, because the source
-//! omits the hours with no rental activity. The daily subset covers all 731
-//! days.
+//! **Missing values:** None. The hourly subset has 17,379 of the 17,544 hours.
+//! The source omits hours with zero rentals. The daily subset covers all 731 days.
 //!
 //! **Source:** UCI Machine Learning Repository
 //! <https://doi.org/10.24432/C5W894>
 
+/// Daily Capital Bikeshare rental counts.
 pub mod bike_sharing_daily;
+/// Hourly Capital Bikeshare rental counts.
 pub mod bike_sharing_hourly;
 
 use crate::DOWNLOAD_RETRIES;
@@ -92,10 +91,10 @@ const TARGET_NAMES: [&str; N_TARGETS] = ["casual", "registered", "cnt"];
 /// Number of columns that come before the features (`instant` and `dteday`).
 const N_LEADING_COLUMNS: usize = 2;
 
-/// Get one CSV member of the shared Bike Sharing ZIP archive.
+/// Get 1 CSV member of the shared Bike Sharing ZIP archive.
 ///
 /// Both subsets come from the same archive, under different member names. Each
-/// one caches its own member as a separate file with its own SHA256 hash.
+/// one caches its own member as a separate file with its own SHA-256 hash.
 ///
 /// # Parameters
 ///
@@ -103,7 +102,7 @@ const N_LEADING_COLUMNS: usize = 2;
 /// - `cache_filename` - The name of the cached file (for example,
 ///   `"bike_sharing_hourly.csv"`).
 /// - `dataset_name` - The dataset name for error messages.
-/// - `expected_sha256` - The expected SHA256 hash of the CSV member.
+/// - `expected_sha256` - The expected SHA-256 hash of the CSV member.
 /// - `member_filename` - The name of the member inside the archive
 ///   (`"hour.csv"` or `"day.csv"`).
 ///
@@ -142,7 +141,7 @@ fn acquire_bike_csv(
 
 /// Parse one Bike Sharing CSV (hourly or daily) into a [`Table`].
 ///
-/// The two subsets share one column layout: `instant`, `dteday`, the feature
+/// The 2 subsets share 1 column layout: `instant`, `dteday`, the feature
 /// columns, then `casual`, `registered`, and `cnt`. Only the feature list
 /// differs, so `feature_names` selects the subset. The file is comma-separated
 /// and starts with a header row.
@@ -159,7 +158,7 @@ fn acquire_bike_csv(
 ///
 /// # Returns
 ///
-/// - `Table` - One `dteday` column, one column per feature name, and the three
+/// - `Table` - One `dteday` column, 1 column per feature name, and the 3
 ///   target columns.
 ///
 /// # Errors
@@ -196,7 +195,7 @@ fn parse_bike_data(
 
     for (idx, result) in rdr.records().enumerate() {
         let record = result.map_err(|e| DatasetError::csv_read_error(dataset_name, e))?;
-        let line_num = idx + 2; // +1 for the header, +1 for 1-based lines
+        let line_num = idx + 2; // Count records from 1 and include the header.
 
         // Skip blank lines, such as a trailing newline at the end of the file.
         if record.iter().all(|f| f.is_empty()) {

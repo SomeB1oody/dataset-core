@@ -1,19 +1,10 @@
 //! California Housing dataset.
 //!
-//! This dataset has median house values for California districts (block groups),
-//! derived from the 1990 U.S. census. It is a common regression benchmark and a
-//! replacement for the deprecated Boston Housing dataset.
+//! The 1990 U.S. census supplies the housing data for California block groups.
+//! The loader uses `housing.csv` as the source. It calculates 8 features per block group.
+//! The target is the median house value.
 //!
-//! This loader reproduces the **scikit-learn** `fetch_california_housing` feature
-//! set. Instead of exposing the raw census columns, it derives the same eight
-//! per-district features that sklearn uses. The source file is the widely
-//! mirrored `housing.csv` from Géron's *Hands-On Machine Learning*. Its raw
-//! columns are `longitude`, `latitude`, `housing_median_age`, `total_rooms`,
-//! `total_bedrooms`, `population`, `households`, `median_income`,
-//! `median_house_value`, and `ocean_proximity`. This loader combines those
-//! columns into the sklearn columns below.
-//!
-//! **Columns (9):** in sklearn column order
+//! **Columns (9):**
 //!
 //! | Name          | Type      | Description                                                     |
 //! |---------------|-----------|---------------------------------------------------------------------|
@@ -27,21 +18,20 @@
 //! | `Longitude`   | `Numeric` | block group longitude in degrees                                |
 //! | `MedHouseVal` | `Numeric` | median house value in units of $100,000                         |
 //!
-//! The source designates the first eight columns as the inputs
+//! The source designates the first 8 columns as the inputs
 //! ([`CaliforniaHousing::FEATURE_NAMES`](crate::CaliforniaHousing::FEATURE_NAMES)) and `MedHouseVal` as the label
-//! ([`CaliforniaHousing::TARGET`](crate::CaliforniaHousing::TARGET)). The target is `median_house_value / 100000`,
-//! which matches sklearn.
+//! ([`CaliforniaHousing::TARGET`](crate::CaliforniaHousing::TARGET)).
+//! The target is `median_house_value / 100000`.
 //!
 //! **Samples:** 20,640
 //! **Application:** Regression / median house value prediction
 //!
-//! **Missing values:** Géron's file omits `total_bedrooms` from 207 rows on
-//! purpose, to teach imputation. Those rows yield `NaN` in `AveBedrms`. Sklearn's
-//! complete upstream source has no missing values.
+//! **Missing values:** `total_bedrooms` is empty in 207 rows.
+//! The loader stores `NaN` in `AveBedrms` for those rows.
 //!
 //! **Source:** Pace, R. Kelley and Ronald Barry (1997), "Sparse Spatial
 //! Autoregressions," *Statistics and Probability Letters*. Distributed via
-//! Géron's *Hands-On Machine Learning* repository.
+//! Geron's *Hands-On Machine Learning* repository.
 
 use crate::DOWNLOAD_RETRIES;
 use crate::table::{Column, ColumnData, Table};
@@ -64,7 +54,7 @@ const CALIFORNIA_HOUSING_DATA_URL: &str =
 /// The name of the California Housing dataset file.
 const CALIFORNIA_HOUSING_FILENAME: &str = "california_housing.csv";
 
-/// The SHA256 hash of the California Housing dataset file.
+/// The SHA-256 hash of the California Housing dataset file.
 const CALIFORNIA_HOUSING_SHA256: &str =
     "8a3727f4cf54ac1a327f69b1d5b4db54c5834ea81c6e4efc0d163300022a685e";
 
@@ -74,96 +64,79 @@ const CALIFORNIA_HOUSING_DATASET_NAME: &str = "california_housing";
 /// Number of samples.
 const N_SAMPLES: usize = 20_640;
 
-/// The divisor sklearn applies to `median_house_value` to produce a target in
-/// units of $100,000.
+/// Divisor that converts the median house value to units of $100,000.
 const TARGET_SCALE: f64 = 100_000.0;
 
-/// This struct represents one CSV record of the California Housing dataset. Its
-/// fields follow the source column order: `longitude`, `latitude`,
-/// `housing_median_age`, `total_rooms`, `total_bedrooms`, `population`,
-/// `households`, `median_income`, `median_house_value`, `ocean_proximity`.
-///
-/// `total_bedrooms` is `Option<f64>` because 207 rows leave it empty, and those
-/// rows become `NaN` in the derived `AveBedrms`. The struct keeps
-/// `ocean_proximity` only to consume its column positionally. The sklearn column
-/// set does not use it. The struct declares its fields in CSV column order. The
-/// loader disables csv's header handling, so csv deserializes the fields
-/// **positionally**. This design makes the struct independent of the exact
-/// header spelling.
+/// A California Housing record in the source column order.
 #[derive(Deserialize)]
 struct HousingRecord {
+    /// Longitude.
     longitude: f64,
+    /// Latitude.
     latitude: f64,
+    /// Median house age in years.
     housing_median_age: f64,
+    /// Number of rooms in the block group.
     total_rooms: f64,
+    /// Number of bedrooms if the source gives it.
     total_bedrooms: Option<f64>,
+    /// Number of people in the block group.
     population: f64,
+    /// Number of households in the block group.
     households: f64,
+    /// Median income in units of $10,000.
     median_income: f64,
+    /// Median house value in dollars.
     median_house_value: f64,
-    /// This field is not part of the sklearn column set. It exists only to
-    /// consume the final CSV column. The loader never reads it.
+    /// Final source column. The loader drops it from the table.
     #[allow(dead_code)]
     ocean_proximity: String,
 }
 
-/// A struct that represents the California Housing dataset with lazy loading.
+/// Loader for the California Housing dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::california_housing)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// This dataset describes the houses in a California district (block group). It
-/// also has summary statistics about those houses, based on the 1990 census. The
-/// target is the median house value for the district. This loader reproduces
-/// scikit-learn's `fetch_california_housing` column set. It derives eight
-/// per-district features from the raw census columns.
+/// The dataset summarizes housing in California census block groups from the 1990 census. The
+/// loader derives 8 features from the raw census columns. The target is the median house value in
+/// each block group.
 ///
-/// # Columns
+/// ## Columns
 ///
-/// The eight features reproduce scikit-learn's `fetch_california_housing` set.
-/// The loader derives them per district from the raw census columns. A missing
-/// `total_bedrooms` yields `NaN` in `AveBedrms`. The columns keep sklearn column
-/// order:
+/// | Name          | Type      | Description                                                   |
+/// | ------------- | --------- | ------------------------------------------------------------- |
+/// | `MedInc`      | `Numeric` | median income in the block group, in units of $10,000         |
+/// | `HouseAge`    | `Numeric` | median house age in the block group                           |
+/// | `AveRooms`    | `Numeric` | average rooms per household, `total_rooms / households`       |
+/// | `AveBedrms`   | `Numeric` | average bedrooms per household, `total_bedrooms / households` |
+/// | `Population`  | `Numeric` | block group population                                        |
+/// | `AveOccup`    | `Numeric` | average household occupancy, `population / households`        |
+/// | `Latitude`    | `Numeric` | block group latitude in degrees                               |
+/// | `Longitude`   | `Numeric` | block group longitude in degrees                              |
+/// | `MedHouseVal` | `Numeric` | median house value in the block group, in units of $100,000   |
 ///
-/// | Name          | Type      | Description                                                     |
-/// |---------------|-----------|---------------------------------------------------------------------|
-/// | `MedInc`      | `Numeric` | median income in the block group, in tens of thousands of USD   |
-/// | `HouseAge`    | `Numeric` | median house age in the block group                             |
-/// | `AveRooms`    | `Numeric` | average rooms per household, `total_rooms / households`          |
-/// | `AveBedrms`   | `Numeric` | average bedrooms per household, `total_bedrooms / households`    |
-/// | `Population`  | `Numeric` | block group population                                          |
-/// | `AveOccup`    | `Numeric` | average household occupancy, `population / households`           |
-/// | `Latitude`    | `Numeric` | block group latitude in degrees                                 |
-/// | `Longitude`   | `Numeric` | block group longitude in degrees                                |
-/// | `MedHouseVal` | `Numeric` | median house value in units of $100,000                         |
+/// [`Self::FEATURE_NAMES`] lists the 8 inputs. [`Self::TARGET`] names `MedHouseVal`.
+/// The loader divides the source median house value by $100,000.
 ///
-/// The source designates the first eight columns as the inputs
-/// ([`CaliforniaHousing::FEATURE_NAMES`]) and `MedHouseVal` as the label
-/// ([`CaliforniaHousing::TARGET`]).
+/// ## Missing Values
 ///
-/// Missing values: the source file has 207 rows with a missing `total_bedrooms`
-/// value. These rows yield `NaN` in the derived `AveBedrms` column.
+/// The source has 207 rows without a `total_bedrooms` value. The loader puts `NaN` in `AveBedrms`
+/// for those rows.
 ///
-/// See more information at <https://scikit-learn.org/stable/modules/generated/sklearn.datasets.fetch_california_housing.html>
+/// ## Citation
 ///
-/// # Citation
+/// Pace, R. K., and Barry, R. (1997). "Sparse Spatial Autoregressions."
+/// *Statistics and Probability Letters*, 33(3), 291-297. <https://doi.org/10.1016/S0167-7152(96)00140-X>
 ///
-/// R. Kelley Pace and Ronald Barry. "Sparse Spatial Autoregressions,"
-/// Statistics and Probability Letters, 33 (1997) 291-297.
+/// # Examples
 ///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::CaliforniaHousing;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./california_housing";
 ///
 /// let mut dataset = CaliforniaHousing::new(download_dir);
@@ -172,16 +145,12 @@ struct HousingRecord {
 /// assert_eq!(table.n_samples(), 20640);
 /// assert_eq!(table.n_columns(), 9);
 ///
-/// // Ask for the feature matrix when you want it.
 /// let features = table.numeric_matrix(&CaliforniaHousing::FEATURE_NAMES).unwrap();
 /// assert_eq!(features.shape(), &[20640, 8]);
 ///
-/// // Reach one column by name.
 /// let target = table.column(CaliforniaHousing::TARGET).unwrap().as_numeric().unwrap();
 /// assert_eq!(target.len(), 20640);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("MedInc") {
 ///         if let dataset_ml::ColumnData::Numeric(values) = column.data_mut() {
@@ -191,18 +160,15 @@ struct HousingRecord {
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 20640);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 20640);
 /// ```
 #[derive(Debug)]
 pub struct CaliforniaHousing {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -223,9 +189,6 @@ impl CaliforniaHousing {
     pub const TARGET: &'static str = "MedHouseVal";
 
     /// Create a new CaliforniaHousing instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -289,7 +252,7 @@ impl CaliforniaHousing {
                 .map_err(|e| DatasetError::csv_read_error(CALIFORNIA_HOUSING_DATASET_NAME, e))?;
 
             // `households >= 1` throughout the dataset, so the per-household
-            // ratios never divide by zero. A missing `total_bedrooms` propagates
+            // ratios never divide by 0. A missing `total_bedrooms` propagates
             // to `NaN` in `AveBedrms`.
             med_inc.push(median_income);
             house_age.push(housing_median_age);
@@ -300,7 +263,7 @@ impl CaliforniaHousing {
             latitude_column.push(latitude);
             longitude_column.push(longitude);
 
-            // Target, scaled to units of $100,000 as sklearn does.
+            // Convert the target to units of $100,000.
             med_house_val.push(median_house_value / TARGET_SCALE);
         }
 
@@ -347,68 +310,62 @@ impl CaliforniaHousing {
         )
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 20640 samples and 9
-    ///   columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File I/O operations fail
-    /// - Data format is invalid (wrong number of columns, unparseable values)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`CaliforniaHousing::data`], this method never runs the loader. If
-    /// the data has not loaded yet, it returns `None` instead of downloading and
-    /// parsing it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`CaliforniaHousing::data`] or
-    /// [`CaliforniaHousing::get_data`] see them.
-    ///
-    /// Like [`CaliforniaHousing::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`CaliforniaHousing::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 20640 samples and 9 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -417,19 +374,23 @@ impl CaliforniaHousing {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 20640 samples and 9 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

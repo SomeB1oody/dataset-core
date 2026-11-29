@@ -118,7 +118,7 @@ const SPAMBASE_SOURCE_FILENAME: &str = "spambase.data";
 /// The name of the final cached Spambase dataset file.
 const SPAMBASE_FILENAME: &str = "spambase.csv";
 
-/// The SHA256 hash of the Spambase dataset file (`spambase.data`).
+/// The SHA-256 hash of the Spambase dataset file (`spambase.data`).
 const SPAMBASE_SHA256: &str = "b1ef93de71f97714d3d7d4f58fc9f718da7bbc8ac8a150eff2778616a8097b12";
 
 /// The name of the dataset.
@@ -137,38 +137,30 @@ const N_COLUMNS: usize = N_FEATURES + 1;
 /// Source column index of the label (`class`). The label is the **last** column.
 const LABEL_COLUMN: usize = N_FEATURES;
 
-/// A struct that represents the Spambase dataset with lazy loading.
+/// Loader for the Spambase dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::spambase)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// Mark Hopkins, Erik Reeber, George Forman, and Jaap Suermondt generated the
-/// Spambase collection at Hewlett-Packard Labs in June–July 1999. The "spam"
-/// concept is diverse: advertisements for products or web sites, make-money-fast
-/// schemes, chain letters, and pornography. The spam e-mails came from the lab's
-/// postmaster and from individuals who had filed spam. The non-spam e-mails came
-/// from filed work and personal e-mail. This is why the word `george` and the
-/// area code `650` are strong non-spam indicators here. They are useful for a
-/// personalized filter, but a general purpose filter would need to blind them.
+/// Mark Hopkins, Erik Reeber, George Forman, and Jaap Suermondt collected Spambase at
+/// Hewlett-Packard Labs in June and July 1999. Spam includes advertisements, chain letters,
+/// fraudulent schemes, and pornography. The spam came from the lab's postmaster and from people
+/// who reported spam. The non-spam came from saved work and personal emails. The word `george` and
+/// area code `650` help identify non-spam in this collection. These features reflect the
+/// collection's sources.
 ///
-/// The dataset reduces each e-mail to 57 continuous statistics: how often
-/// selected words and characters occur, and how long its runs of capital letters
-/// are.
+/// Each email has 57 numeric statistics. The word and character frequency columns give the
+/// percentage of words or characters that match the specified item. A word is a run of
+/// alphanumeric characters. The `capital_run_length_*` columns give the average, maximum, and sum
+/// of the lengths of uninterrupted runs of uppercase letters.
 ///
-/// A `word_freq_WORD` column is `100 * (times WORD appears) / (total words)`. A
-/// `char_freq_CHAR` column is `100 * (occurrences of CHAR) / (total
-/// characters)`. A "word" is any string of alphanumeric characters bounded by
-/// non-alphanumeric characters or the end of the string. The
-/// `capital_run_length_*` columns measure uninterrupted sequences of capital
-/// letters. They report the average, the maximum, and the sum, that is, the
-/// total number of capital letters in the e-mail.
-///
-/// # Columns
+/// ## Columns
 ///
 /// | Name | Type | Description |
-/// |------|------|-------------|
+/// | --- | --- | --- |
 /// | `word_freq_make` | `Numeric` | percentage of words that are `make` |
 /// | `word_freq_address` | `Numeric` | percentage of words that are `address` |
 /// | `word_freq_all` | `Numeric` | percentage of words that are `all` |
@@ -226,33 +218,22 @@ const LABEL_COLUMN: usize = N_FEATURES;
 /// | `capital_run_length_average` | `Numeric` | average length of the capital-letter runs |
 /// | `capital_run_length_longest` | `Numeric` | length of the longest capital-letter run |
 /// | `capital_run_length_total` | `Numeric` | total number of capital letters |
-/// | `class` | `String` | `ham` (not spam) or `spam` |
+/// | `class` | `String` | `ham` or `spam` |
 ///
-/// The source designates the 57 word, character, and capital-run statistics as
-/// the inputs ([`Spambase::FEATURE_NAMES`]) and `class` as the label
-/// ([`Spambase::TARGET`]).
+/// [`Self::FEATURE_NAMES`] lists 57 word, character, and capital-letter run statistics.
+/// [`Self::TARGET`] gives the `class` label. The loader maps source code `0` to `ham` and code `1`
+/// to `spam`.
 ///
-/// The `class` column maps the source's nominal codes to readable names:
-/// `0` → `ham` and `1` → `spam`.
+/// ## Citation
 ///
-/// See more information at <https://archive.ics.uci.edu/dataset/94/spambase>.
+/// Hopkins, M., Reeber, E., Forman, G., and Suermondt, J.
+/// [Spambase](https://doi.org/10.24432/C53G6X), UCI Machine Learning Repository.
 ///
-/// # Citation
+/// # Examples
 ///
-/// M. Hopkins, E. Reeber, G. Forman, and J. Suermondt. "Spambase," UCI Machine
-/// Learning Repository, \[Online\]. Available: <https://doi.org/10.24432/C53G6X>
-///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::Spambase;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./spambase";
 ///
 /// let mut dataset = Spambase::new(download_dir);
@@ -261,16 +242,12 @@ const LABEL_COLUMN: usize = N_FEATURES;
 /// assert_eq!(table.n_samples(), 4601);
 /// assert_eq!(table.n_columns(), 58);
 ///
-/// // Ask for the feature matrix when you want it.
 /// let features = table.numeric_matrix(&Spambase::FEATURE_NAMES).unwrap();
 /// assert_eq!(features.shape(), &[4601, 57]);
 ///
-/// // Reach one column by name.
 /// let class = table.column(Spambase::TARGET).unwrap().as_string().unwrap();
 /// assert_eq!(class.len(), 4601);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("word_freq_make") {
 ///         if let dataset_ml::ColumnData::Numeric(values) = column.data_mut() {
@@ -280,18 +257,15 @@ const LABEL_COLUMN: usize = N_FEATURES;
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 4601);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 4601);
 /// ```
 #[derive(Debug)]
 pub struct Spambase {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -363,9 +337,6 @@ impl Spambase {
 
     /// Create a new Spambase instance without loading data.
     ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
-    ///
     /// # Parameters
     ///
     /// - `storage_dir` - The directory that stores the dataset.
@@ -409,7 +380,7 @@ impl Spambase {
         for (idx, result) in rdr.records().enumerate() {
             let record =
                 result.map_err(|e| DatasetError::csv_read_error(SPAMBASE_DATASET_NAME, e))?;
-            let line_num = idx + 1; // headerless file, lines are 1-indexed
+            let line_num = idx + 1; // Count records from 1.
 
             // Skip blank lines, for example a trailing newline.
             if record.iter().all(|f| f.is_empty()) {
@@ -475,69 +446,64 @@ impl Spambase {
         Table::new(SPAMBASE_DATASET_NAME, columns)
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 4601 samples and 58
-    ///   columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File extraction or I/O operations fail
-    /// - Data format is invalid (wrong number of columns, unparseable values, an
-    ///   unknown class)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`Spambase::data`], this method never runs the loader. If the data
-    /// has not loaded yet, it returns `None` instead of downloading and parsing
-    /// it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`Spambase::data`] or
-    /// [`Spambase::get_data`] see them.
-    ///
-    /// Like [`Spambase::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`Spambase::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 4601 samples and 58 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -546,19 +512,24 @@ impl Spambase {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 4601 samples and 58 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

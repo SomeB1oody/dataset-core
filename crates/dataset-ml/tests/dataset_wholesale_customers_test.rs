@@ -1,5 +1,11 @@
+//! Integration tests for the Wholesale Customers dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -12,7 +18,7 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// SHA256 of the cached Wholesale Customers dataset file.
+/// SHA-256 of the cached Wholesale Customers dataset file.
 const WHOLESALE_SHA256: &str = "c3d018c643565b85cee733c4a2ac76dd76e080e857cb23f0ccfcc2e15a6c17ef";
 
 /// The name of the cached dataset file.
@@ -34,7 +40,7 @@ const SPENDING_SUMS: [f64; 6] = [
     670_943.0,
 ];
 
-/// Count how many rows hold each value of one column.
+/// Count how many rows hold each value of 1 column.
 fn value_counts(features: &Array2<f64>, col: usize) -> HashMap<i64, usize> {
     let mut counts = HashMap::new();
     for row in 0..features.nrows() {
@@ -43,7 +49,7 @@ fn value_counts(features: &Array2<f64>, col: usize) -> HashMap<i64, usize> {
     counts
 }
 
-/// Assert that the table names and types its columns as the docs claim.
+/// Check the column names and types.
 fn assert_wholesale_layout(table: &Table) {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), N_FEATURES);
@@ -62,8 +68,8 @@ fn assert_wholesale_layout(table: &Table) {
     }
 }
 
-/// Assert the Wholesale Customers invariants: the shape, the two code domains,
-/// the spending domain, and the pinned records.
+/// Assert the Wholesale Customers invariants: the shape, the 2 code domains, the spending domain,
+/// and the pinned records.
 fn assert_wholesale_semantics(table: &Table) {
     assert_wholesale_layout(table);
 
@@ -109,7 +115,7 @@ fn assert_wholesale_semantics(table: &Table) {
         );
     }
 
-    // The two codes keep the published balance.
+    // The 2 codes keep the published balance.
     let channels = value_counts(&features, 0);
     assert_eq!(
         channels[&1], 298,
@@ -189,7 +195,7 @@ fn test_wholesale_customers_column_names() {
 // Verifies that the Wholesale Customers dataset loads with the correct shape,
 // code domains, and pinned totals.
 fn test_load_wholesale_customers() {
-    let download_dir = "./test_load_wholesale_customers"; // the loader creates this directory if it is missing
+    let download_dir = "./test_load_wholesale_customers"; // The loader creates the directory if necessary.
 
     let dataset = WholesaleCustomers::new(download_dir);
     assert_wholesale_semantics(dataset.data().unwrap());
@@ -218,7 +224,7 @@ fn test_wholesale_customers_no_need_download() {
     let download_dir_path = Path::new(download_dir);
     create_dir_all(download_dir_path).unwrap();
 
-    // The first load primes the cache. The second instance then reuses it.
+    // The first loader caches the file. The second loader uses the cached file.
     WholesaleCustomers::new(download_dir).data().unwrap();
     assert!(
         file_sha256_matches(
@@ -268,12 +274,12 @@ fn test_wholesale_customers_into_data() {
 
     let dataset = WholesaleCustomers::new(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // into_data() consumed `dataset`. The table is now fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), N_FEATURES);
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Numeric(values)) = table.column_mut("Fresh").map(|c| c.data_mut()) {
         values[0] = 1.0;
     }
@@ -293,8 +299,7 @@ fn test_wholesale_customers_take_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), N_FEATURES);
 
-    // After take_data, the instance resets to unloaded but stays usable. The next
-    // access reloads it from the cached file and yields the same shape.
+    // `take_data` clears the in-memory table. The next load uses the cached file.
     assert!(!dataset.is_loaded());
     let table = dataset.data().unwrap();
     assert_eq!(table.n_samples(), N_SAMPLES);
@@ -304,12 +309,12 @@ fn test_wholesale_customers_take_data() {
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_wholesale_customers_get_data() {
     let download_dir = "./test_wholesale_customers_get_data";
 
     let dataset = WholesaleCustomers::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
     dataset.data().unwrap();
@@ -326,7 +331,7 @@ fn test_wholesale_customers_get_data_mut() {
     let download_dir = "./test_wholesale_customers_get_data_mut";
 
     let mut dataset = WholesaleCustomers::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
     // get_data_mut() takes the logarithm of the first client's `Fresh` spending
@@ -338,7 +343,7 @@ fn test_wholesale_customers_get_data_mut() {
         values[0] = values[0].ln();
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     let fresh = table.column("Fresh").unwrap().as_numeric().unwrap();
     assert_eq!(fresh[0], 12669f64.ln());

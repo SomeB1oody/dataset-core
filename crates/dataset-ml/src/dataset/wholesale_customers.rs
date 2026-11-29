@@ -1,10 +1,9 @@
 //! Wholesale Customers dataset.
 //!
-//! Annual spending of 440 clients of a Portuguese wholesale distributor, across
-//! six product categories, with the sales channel and the region of each client.
-//! The dataset has **no target column**. The usual task is to cluster the
-//! clients by their spending, then compare the clusters against the channel and
-//! the region.
+//! The records show annual spending for 440 clients of a Portuguese wholesale distributor.
+//! Each record has spending in 6 product categories, the sales channel, and the region.
+//! The dataset has no target column.
+//! Use spending to group clients, then compare the groups by channel and region.
 //!
 //! **Columns (8):**
 //!
@@ -20,14 +19,22 @@
 //! | `Delicassen`       | `Numeric` | annual spending on delicatessen products |
 //!
 //! `Channel` and `Region` are categorical codes, stored as `Numeric`. The other
-//! six columns are the annual spending on that product category, in monetary
-//! units. The source has no label column. The eight columns above are the
+//! 6 columns are the annual spending on that product category, in monetary
+//! units. The source has no label column. The 8 columns above are the
 //! model inputs ([`WholesaleCustomers::COLUMN_NAMES`](crate::WholesaleCustomers::COLUMN_NAMES)).
 //!
 //! **Samples:** 440
 //! **Application:** Clustering / customer segmentation
 //!
 //! **Missing values:** none.
+//!
+//! | Column | Code | Clients |
+//! |--------|------|---------|
+//! | `Channel` | `1` | 298 |
+//! | `Channel` | `2` | 142 |
+//! | `Region` | `1` | 77 |
+//! | `Region` | `2` | 47 |
+//! | `Region` | `3` | 316 |
 //!
 //! **Source:** UCI Machine Learning Repository
 //! <https://doi.org/10.24432/C5030X>
@@ -51,7 +58,7 @@ const WHOLESALE_DATA_URL: &str = "https://archive.ics.uci.edu/ml/machine-learnin
 /// The name of the cached Wholesale Customers dataset file.
 const WHOLESALE_FILENAME: &str = "wholesale_customers.csv";
 
-/// The SHA256 hash of the cached Wholesale Customers dataset file.
+/// The SHA-256 hash of the cached Wholesale Customers dataset file.
 const WHOLESALE_SHA256: &str = "c3d018c643565b85cee733c4a2ac76dd76e080e857cb23f0ccfcc2e15a6c17ef";
 
 /// The name of the dataset.
@@ -63,83 +70,62 @@ const N_SAMPLES: usize = 440;
 /// Number of feature columns.
 const N_FEATURES: usize = 8;
 
-/// A struct that represents the Wholesale Customers dataset with lazy loading.
+/// Loader for the Wholesale Customers dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::wholesale_customers)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// The Wholesale Customers dataset records the annual spending of 440 clients of
-/// a wholesale distributor in Portugal, across six product categories. It also
-/// records the sales channel and the region of each client.
+/// The dataset records annual spending in 6 product categories for 440 clients of a Portuguese
+/// wholesale distributor. It also records each client's sales channel and region. The loader
+/// leaves the choice of target to the caller. Use spending to group clients, then compare the
+/// groups by `Channel` and `Region`.
 ///
-/// The dataset has **no target column**, so every column is a model input. The
-/// usual task is to cluster the clients by their spending, then compare the
-/// clusters against `Channel` and `Region`.
+/// ## Columns
 ///
-/// # Columns
-///
-/// | Name               | Type      | Description                   |
-/// |--------------------|-----------|---------------------------------|
-/// | `Channel`          | `Numeric` | `1` = Horeca (hotel, restaurant, or cafe), `2` = Retail |
-/// | `Region`           | `Numeric` | `1` = Lisbon, `2` = Oporto, `3` = other |
-/// | `Fresh`            | `Numeric` | annual spending on fresh products |
-/// | `Milk`             | `Numeric` | annual spending on milk products |
-/// | `Grocery`          | `Numeric` | annual spending on grocery products |
-/// | `Frozen`           | `Numeric` | annual spending on frozen products |
+/// | Name | Type | Description |
+/// | --- | --- | --- |
+/// | `Channel` | `Numeric` | `1` = Horeca (hotel, restaurant, or cafe), `2` = Retail |
+/// | `Region` | `Numeric` | `1` = Lisbon, `2` = Oporto, `3` = other |
+/// | `Fresh` | `Numeric` | annual spending on fresh products |
+/// | `Milk` | `Numeric` | annual spending on milk products |
+/// | `Grocery` | `Numeric` | annual spending on grocery products |
+/// | `Frozen` | `Numeric` | annual spending on frozen products |
 /// | `Detergents_Paper` | `Numeric` | annual spending on detergents and paper |
-/// | `Delicassen`       | `Numeric` | annual spending on delicatessen products |
+/// | `Delicassen` | `Numeric` | annual spending on delicatessen products |
 ///
-/// [`WholesaleCustomers::COLUMN_NAMES`] holds these names in the same order.
+/// [`Self::COLUMN_NAMES`] lists the columns in table order. The source records spending in whole
+/// monetary units. The loader stores all 8 columns as `Numeric`. The table has no missing values.
 ///
-/// The six spending columns hold monetary units. Every value is a whole number
-/// in the source, and the loader stores all 8 columns as `Numeric`.
+/// `Channel` and `Region` identify categories. Cluster on the 6 spending columns and use the 2
+/// categories to compare the results. The spending columns have long right tails. `Fresh` ranges
+/// from 3 to 112,151 monetary units, with a mean of about 12,000. Consider a log transform or
+/// min-max scaling before a distance-based method.
 ///
-/// `Channel` and `Region` are categorical codes, not amounts. A distance-based
-/// method reads them as numbers and treats `Region` `3` as three times `Region`
-/// `1`. Cluster on the six spending columns, and keep the two codes to check the
-/// result.
+/// UCI lists `Region` as the target. This loader includes `Region` in `COLUMN_NAMES`.
 ///
-/// The six spending columns have a long right tail. `Fresh` runs from `3` to
-/// `112,151` around a mean of `12,000`. Consider a log transform or
-/// [`min_max_scale`](crate::preprocessing::min_max_scale) before a
-/// distance-based method.
+/// ## Category Counts
 ///
-/// # Class balance of the two codes
+/// | Column | Code | Meaning | Clients |
+/// | --- | --- | --- | --- |
+/// | `Channel` | 1 | Horeca | 298 |
+/// | `Channel` | 2 | Retail | 142 |
+/// | `Region` | 1 | Lisbon | 77 |
+/// | `Region` | 2 | Oporto | 47 |
+/// | `Region` | 3 | Other region | 316 |
 ///
-/// | Code      | Value          | Clients |
-/// |-----------|----------------|---------|
-/// | `Channel` | `1` Horeca     | 298     |
-/// | `Channel` | `2` Retail     | 142     |
-/// | `Region`  | `1` Lisbon     | 77      |
-/// | `Region`  | `2` Oporto     | 47      |
-/// | `Region`  | `3` other      | 316     |
+/// ## Citation
 ///
-/// The UCI web page marks `Region` as the dataset's target. The published work
-/// on this dataset clusters the clients instead, so this loader keeps `Region`
-/// as a feature column and exposes no target.
+/// Cardoso, M. (2013).
+/// [Wholesale Customers](https://doi.org/10.24432/C5030X), UCI Machine Learning Repository.
 ///
-/// Missing values: none. No field is empty.
+/// # Examples
 ///
-/// See more information at <https://archive.ics.uci.edu/dataset/292/wholesale+customers>.
-///
-/// # Citation
-///
-/// Cardoso, M. (2013). Wholesale customers \[Dataset\]. UCI Machine Learning
-/// Repository. <https://doi.org/10.24432/C5030X>
-///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::WholesaleCustomers;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./wholesale_customers";
 ///
 /// let mut dataset = WholesaleCustomers::new(download_dir);
@@ -148,16 +134,12 @@ const N_FEATURES: usize = 8;
 /// assert_eq!(table.n_samples(), 440);
 /// assert_eq!(table.n_columns(), 8);
 ///
-/// // Ask for the feature matrix when you want it.
 /// let features = table.numeric_matrix(&WholesaleCustomers::COLUMN_NAMES).unwrap();
 /// assert_eq!(features.shape(), &[440, 8]);
 ///
-/// // Reach one spending column by name.
 /// let fresh = table.column("Fresh").unwrap().as_numeric().unwrap();
 /// assert_eq!(fresh.len(), 440);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("Fresh") {
 ///         if let dataset_ml::ColumnData::Numeric(values) = column.data_mut() {
@@ -167,18 +149,15 @@ const N_FEATURES: usize = 8;
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 440);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 440);
 /// ```
 #[derive(Debug)]
 pub struct WholesaleCustomers {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -187,7 +166,8 @@ impl WholesaleCustomers {
     ///
     /// A column index of `4` names `COLUMN_NAMES[4]`, which is `"Grocery"`.
     ///
-    /// # Example
+    /// # Examples
+    ///
     /// ```
     /// use dataset_ml::WholesaleCustomers;
     ///
@@ -206,9 +186,6 @@ impl WholesaleCustomers {
     ];
 
     /// Create a new WholesaleCustomers instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -255,7 +232,7 @@ impl WholesaleCustomers {
         for (idx, result) in rdr.records().enumerate() {
             let record =
                 result.map_err(|e| DatasetError::csv_read_error(WHOLESALE_DATASET_NAME, e))?;
-            let line_num = idx + 2; // +1 for the header, +1 for 1-based lines
+            let line_num = idx + 2; // Count records from 1 and include the header.
 
             // Skip blank lines, such as a trailing newline at the end of the file.
             if record.iter().all(|f| f.is_empty()) {
@@ -289,67 +266,62 @@ impl WholesaleCustomers {
         Table::new(WHOLESALE_DATASET_NAME, columns)
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 440 samples and 8 columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File I/O operations fail
-    /// - Data format is invalid (wrong number of columns, unparseable values)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`WholesaleCustomers::data`], this method never runs the loader. If
-    /// the data has not loaded yet, it returns `None` instead of downloading and
-    /// parsing it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`WholesaleCustomers::data`] or
-    /// [`WholesaleCustomers::get_data`] see them.
-    ///
-    /// Like [`WholesaleCustomers::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`WholesaleCustomers::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 440 samples and 8 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -358,19 +330,23 @@ impl WholesaleCustomers {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 440 samples and 8 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

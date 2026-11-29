@@ -1,12 +1,11 @@
 //! MovieLens 100K dataset.
 //!
-//! 100,000 movie ratings that 943 users gave to 1,682 movies, collected by the
-//! GroupLens Research Project at the University of Minnesota between September
-//! 1997 and April 1998. Every user rated at least 20 movies. The usual task is
-//! to predict the rating a user gives a movie, or to recommend movies a user has
-//! not rated.
+//! The dataset holds 100,000 ratings from 943 users for 1,682 movies.
+//! The GroupLens Research Project collected them from September 1997 to April 1998.
+//! Each user rated at least 20 movies.
+//! Use this dataset to predict ratings or recommend movies that users have not rated.
 //!
-//! One sample is one **rating**, not one user and not one movie.
+//! Each record describes a rating.
 //!
 //! **Columns (4):**
 //!
@@ -22,11 +21,23 @@
 //! **Samples:** 100,000 ratings
 //! **Application:** Recommendation / collaborative filtering
 //!
-//! **Missing values:** none. The log holds only the ratings that users gave, so
-//! the 943×1,682 user-item matrix it describes is 93.7% empty.
+//! **Missing values:** None. The log contains only the ratings that users gave.
+//! A matrix with all 943 users and 1,682 movies would be 93.7% empty.
 //!
-//! **Usage license:** GroupLens permits research use under conditions that
-//! differ from this crate's MIT license. See the struct docs.
+//! The loader reads `u.data` from the ZIP archive and keeps the source row order.
+//! The archive also contains movie details, user details, and prepared splits.
+//! Sort by `timestamp` for a split by time. The timestamps cover 1997-09-20 to 1998-04-22 in UTC.
+//!
+//! | Rating | Count |
+//! |--------|-------|
+//! | `1` | 6,110 |
+//! | `2` | 11,370 |
+//! | `3` | 27,145 |
+//! | `4` | 34,174 |
+//! | `5` | 21,201 |
+//!
+//! GroupLens sets separate terms for the dataset. For the terms and required citation, see the
+//! [source README](https://files.grouplens.org/datasets/movielens/ml-100k/README).
 //!
 //! **Source:** GroupLens Research, University of Minnesota
 //! <https://grouplens.org/datasets/movielens/100k/>
@@ -57,7 +68,7 @@ const MOVIELENS_SOURCE_PATH: &str = "ml-100k/u.data";
 /// The name of the cached MovieLens 100K rating log.
 const MOVIELENS_FILENAME: &str = "movielens_100k_ratings.tsv";
 
-/// The SHA256 hash of the cached rating log (`u.data`).
+/// The SHA-256 hash of the cached rating log (`u.data`).
 const MOVIELENS_SHA256: &str = "06416e597f82b7342361e41163890c81036900f418ad91315590814211dca490";
 
 /// The name of the dataset.
@@ -69,111 +80,81 @@ const N_SAMPLES: usize = 100_000;
 /// Number of fields per record.
 const N_COLUMNS: usize = 4;
 
-/// A struct that represents the MovieLens 100K dataset with lazy loading.
+/// Loader for the MovieLens 100K dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::movielens_100k)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// MovieLens 100K holds 100,000 ratings that 943 users gave to 1,682 movies
-/// through the MovieLens web site, between September 19, 1997 and April 22,
-/// 1998. GroupLens cleaned the data: every user in it rated at least 20 movies
-/// and gave complete demographic information. The usual task is to predict the
-/// rating a user gives a movie, or to recommend movies a user has not rated.
+/// MovieLens 100K holds 100,000 ratings that 943 users gave to 1,682 movies on the MovieLens
+/// website. GroupLens collected the ratings from September 19, 1997, through April 22, 1998. Every
+/// user rated at least 20 movies and supplied complete demographic information. Typical tasks
+/// include predicting ratings and recommending movies that a user has yet to rate.
 ///
-/// One sample is one **rating**, so [`n_samples`](crate::MlDataset::n_samples)
-/// returns 100,000, not the user count or the movie count. Use
-/// [`MovieLens100k::N_USERS`] and [`MovieLens100k::N_ITEMS`] for those.
+/// Each sample represents 1 rating. [`crate::MlDataset::n_samples`] returns 100,000. Use
+/// [`MovieLens100k::N_USERS`] and [`MovieLens100k::N_ITEMS`] for the user and movie counts.
 ///
-/// # Columns
+/// ## Columns
 ///
-/// | Name        | Type      | Description                     |
-/// |-------------|-----------|-----------------------------------|
-/// | `user_id`   | `Integer` | the user who gave the rating, `1` to `943` |
-/// | `item_id`   | `Integer` | the movie the rating is about, `1` to `1682` |
-/// | `rating`    | `Integer` | whole stars, `1` to `5`         |
+/// | Name | Type | Description |
+/// |------|------|-------------|
+/// | `user_id` | `Integer` | the user who gave the rating, `1` to `943` |
+/// | `item_id` | `Integer` | the movie the rating is about, `1` to `1682` |
+/// | `rating` | `Integer` | whole stars, `1` to `5` |
 /// | `timestamp` | `Integer` | the moment of the rating, in Unix seconds |
 ///
-/// The source designates `rating` as the label ([`MovieLens100k::TARGET`]).
+/// [`MovieLens100k::TARGET`] names the rating column.
+/// User and movie identifiers start at 1. Subtract 1 from each identifier to get the
+/// corresponding matrix index.
+/// Every user and movie identifier occurs in the log. Each user and movie pair identifies an
+/// individual rating.
 ///
-/// The identifiers start at `1`, not at `0`. Subtract `1` to index a matrix of
-/// `N_USERS` rows by `N_ITEMS` columns.
+/// ## Ratings
 ///
-/// Every identifier in its range appears at least once, so the 943 users and the
-/// 1,682 movies are all present. No user rated the same movie twice, so a
-/// `(user_id, item_id)` pair identifies one rating.
+/// | Rating | Count |
+/// |--------|-------|
+/// | `1` | 6,110 |
+/// | `2` | 11,370 |
+/// | `3` | 27,145 |
+/// | `4` | 34,174 |
+/// | `5` | 21,201 |
 ///
-/// The rows keep the order of the source file. That order is neither by user nor
-/// by time, so sort by `timestamp` for a split by time.
+/// The mean rating rounds to 3.53. Use the mean as a baseline prediction.
+/// A matrix with all 943 users and 1,682 movies has 1,586,126 possible ratings. About 93.7% of
+/// those entries are empty.
 ///
-/// # Ratings
+/// ## Record Order
 ///
-/// | Rating | Count  |
-/// |--------|--------|
-/// | `1`    | 6,110  |
-/// | `2`    | 11,370 |
-/// | `3`    | 27,145 |
-/// | `4`    | 34,174 |
-/// | `5`    | 21,201 |
+/// The loader keeps the source row order. Sort by `timestamp` before you make a split by time.
+/// The Unix timestamps range from `874724710` to `893286638`, corresponding to 1997-09-20 through
+/// 1998-04-22 UTC.
 ///
-/// The mean rating is 3.53. A model that always predicts the mean is the usual
-/// baseline.
+/// ## Source Files
 ///
-/// # Timestamps
+/// The loader reads the ratings file `u.data` from the ZIP archive.
+/// The archive also contains movie details (`u.item`), user details (`u.user`), and 5 prepared
+/// training and test splits.
 ///
-/// The timestamps run from `874724710` to `893286638`, which is
-/// 1997-09-20 to 1998-04-22 in UTC. The source records no time zone.
+/// ## Usage License
 ///
-/// # Sparsity
+/// GroupLens sets the [dataset usage terms](https://files.grouplens.org/datasets/movielens/ml-100k/README).
+/// The terms require acknowledgement in publications and permission for redistribution or
+/// commercial use.
+/// Use of the data must avoid implying endorsement by the University of Minnesota or GroupLens.
 ///
-/// The log holds 100,000 of the 943 × 1,682 = 1,586,126 possible user-movie
-/// pairs, so a dense matrix of the ratings would be 93.7% empty. Build that
-/// matrix only if you need it, and expect most of it to hold your own
-/// missing-value marker.
+/// ## Citation
 ///
-/// # What this loader does not read
+/// F. M. Harper and J. A. Konstan (2015). "The MovieLens Datasets: History and Context."
+/// *ACM Transactions on Interactive Intelligent Systems*, 5(4), Article 19.
+/// <https://doi.org/10.1145/2827872>
 ///
-/// The archive also holds the movie titles and genres (`u.item`), the user
-/// demographics (`u.user`), and five prepared train/test splits (`u1.base` to
-/// `u5.test`). Those files describe movies and users rather than ratings, so
-/// their row counts differ from the rating count. This loader reads `u.data`
-/// alone.
+/// # Examples
 ///
-/// # Usage license
-///
-/// GroupLens permits research use of this dataset under conditions that this
-/// crate's MIT license does not cover. The archive's own `README` states them:
-///
-/// - Do not state or imply an endorsement from the University of Minnesota or
-///   the GroupLens Research Group.
-/// - Acknowledge the dataset in any publication that uses it.
-/// - Do not redistribute the data without separate permission.
-/// - Do not use the data for a commercial or revenue-bearing purpose without
-///   permission from a GroupLens faculty member.
-///
-/// This loader downloads the archive from GroupLens at run time and redistributes
-/// nothing. Read the conditions before you use the data.
-///
-/// See more information at <https://grouplens.org/datasets/movielens/100k/>.
-///
-/// # Citation
-///
-/// Harper, F. M. & Konstan, J. A. (2015). "The MovieLens Datasets: History and
-/// Context." *ACM Transactions on Interactive Intelligent Systems*, 5(4),
-/// Article 19. <https://doi.org/10.1145/2827872>
-///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::MovieLens100k;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./movielens_100k";
 ///
 /// let mut dataset = MovieLens100k::new(download_dir);
@@ -182,14 +163,12 @@ const N_COLUMNS: usize = 4;
 /// assert_eq!(table.n_samples(), 100_000);
 /// assert_eq!(table.n_columns(), 4);
 ///
-/// // Reach each column by name.
 /// let users = table.column("user_id").unwrap().as_integer().unwrap();
 /// let items = table.column("item_id").unwrap().as_integer().unwrap();
 /// let ratings = table.column(MovieLens100k::TARGET).unwrap().as_integer().unwrap();
 /// let timestamps = table.column("timestamp").unwrap().as_integer().unwrap();
 /// assert_eq!(timestamps.len(), 100_000);
 ///
-/// // Build the dense rating matrix. The identifiers start at 1.
 /// let mut matrix = vec![0i64; MovieLens100k::N_USERS * MovieLens100k::N_ITEMS];
 /// for i in 0..ratings.len() {
 ///     let row = users[i] as usize - 1;
@@ -197,8 +176,6 @@ const N_COLUMNS: usize = 4;
 ///     matrix[row * MovieLens100k::N_ITEMS + col] = ratings[i];
 /// }
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut(MovieLens100k::TARGET) {
 ///         if let dataset_ml::ColumnData::Integer(values) = column.data_mut() {
@@ -208,18 +185,15 @@ const N_COLUMNS: usize = 4;
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 100_000);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 100_000);
 /// ```
 #[derive(Debug)]
 pub struct MovieLens100k {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -238,9 +212,6 @@ impl MovieLens100k {
     pub const TARGET: &'static str = "rating";
 
     /// Create a new MovieLens100k instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -364,67 +335,64 @@ impl MovieLens100k {
         )
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 100,000 samples and 4
-    ///   columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, parsing, or a
-    /// value outside its documented range).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`MovieLens100k::data`], this method never runs the loader. If the
-    /// data has not loaded yet, it returns `None` instead of downloading and
-    /// parsing it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`MovieLens100k::data`] or
-    /// [`MovieLens100k::get_data`] see them.
-    ///
-    /// Like [`MovieLens100k::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`MovieLens100k::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 100,000 samples and 4 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, parsing, or a
-    /// value outside its documented range).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -433,20 +401,24 @@ impl MovieLens100k {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 100,000 samples and 4 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, parsing, or a
-    /// value outside its documented range).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

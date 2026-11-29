@@ -1,5 +1,11 @@
+//! Integration tests for the Car Evaluation dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -11,7 +17,7 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// SHA256 of the cached Car Evaluation dataset file (`car_evaluation.csv`).
+/// SHA-256 of the cached Car Evaluation dataset file (`car_evaluation.csv`).
 const CAR_EVALUATION_SHA256: &str =
     "b703a9ac69f11e64ce8c223c0a40de4d2e9d769f7fb20be5f8f2e8a619893d83";
 
@@ -26,7 +32,7 @@ const COLUMN_NAMES: [&str; 7] = [
     "buying", "maint", "doors", "persons", "lug_boot", "safety", "class",
 ];
 
-/// Allowed value domain for each of the six categorical feature columns.
+/// Allowed value domain for each of the 6 categorical feature columns.
 const FEATURE_DOMAINS: [[&str; 4]; 6] = [
     ["vhigh", "high", "med", "low"], // buying
     ["vhigh", "high", "med", "low"], // maint
@@ -36,8 +42,7 @@ const FEATURE_DOMAINS: [[&str; 4]; 6] = [
     ["low", "med", "high", ""],      // safety (only 3 levels)
 ];
 
-/// Assert the column layout the documentation claims: the names and the
-/// types.
+/// Check the column names and types.
 fn assert_car_evaluation_schema(table: &Table) {
     // Every name in the loader's constants reaches a real column.
     for name in CarEvaluation::FEATURE_NAMES {
@@ -66,22 +71,19 @@ fn assert_car_evaluation_schema(table: &Table) {
         );
     }
 
-    // FEATURE_NAMES and TARGET agree with the source column order: the six
-    // features, then `class`.
+    // FEATURE_NAMES and TARGET agree with the source column order: the 6 features, then `class`.
     assert_eq!(CarEvaluation::FEATURE_NAMES.len(), N_FEATURES);
     assert_eq!(CarEvaluation::FEATURE_NAMES, COLUMN_NAMES[..N_FEATURES]);
     assert_eq!(CarEvaluation::TARGET, COLUMN_NAMES[N_FEATURES]);
 }
 
-/// Checks the Car Evaluation dataset invariants: the schema shape, the four
-/// `class` classes, and the per-column categorical feature domains.
+/// Checks the Car Evaluation dataset invariants: the schema shape, the 4 `class` classes, and the
+/// per-column categorical feature domains.
 fn assert_car_evaluation_semantics(table: &Table) {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_car_evaluation_schema(table);
 
-    // Every feature column is a string, reached individually by name (car
-    // evaluation has no numeric feature, so there is no numeric_matrix for the
-    // features).
+    // Each feature is a text column that the test reads by name.
     let feature_columns: Vec<&Array1<String>> = CarEvaluation::FEATURE_NAMES
         .iter()
         .map(|name| table.column(name).unwrap().as_string().unwrap())
@@ -129,7 +131,7 @@ fn assert_car_evaluation_semantics(table: &Table) {
 // Verifies that the Car Evaluation dataset loads with the correct column layout,
 // label values, and categorical feature domains.
 fn test_load_car_evaluation() {
-    let download_dir = "./test_load_car_evaluation"; // if the directory does not exist, the code creates it
+    let download_dir = "./test_load_car_evaluation"; // The loader creates the directory if necessary.
 
     let dataset = CarEvaluation::new(download_dir);
     assert_car_evaluation_semantics(dataset.data().unwrap());
@@ -225,7 +227,7 @@ fn test_car_evaluation_into_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), COLUMN_NAMES.len());
 
-    // Owned data allows direct mutation and needs no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::String(values)) = table.column_mut("buying").map(|c| c.data_mut()) {
         values[0] = "low".to_string();
     }
@@ -248,8 +250,7 @@ fn test_car_evaluation_take_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), COLUMN_NAMES.len());
 
-    // After take_data, the instance resets to unloaded but stays usable. The next
-    // access reloads it from the cached file and yields the same layout.
+    // `take_data` clears the in-memory table. The next load uses the cached file.
     let reloaded = dataset.data().unwrap();
     assert_eq!(reloaded.n_samples(), N_SAMPLES);
     assert_eq!(reloaded.n_columns(), COLUMN_NAMES.len());
@@ -258,15 +259,15 @@ fn test_car_evaluation_take_data() {
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_car_evaluation_get_data() {
     let download_dir = "./test_car_evaluation_get_data";
 
     let dataset = CarEvaluation::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
-    // After loading, get_data() returns the cached reference.
+    // After a load, `get_data` returns a reference to the cached table.
     dataset.data().unwrap();
     let table = dataset.get_data().unwrap();
     assert_eq!(table.n_samples(), N_SAMPLES);
@@ -281,7 +282,7 @@ fn test_car_evaluation_get_data_mut() {
     let download_dir = "./test_car_evaluation_get_data_mut";
 
     let mut dataset = CarEvaluation::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
     // get_data_mut() mutates the cached `class` column in place. It needs no clone
@@ -293,7 +294,7 @@ fn test_car_evaluation_get_data_mut() {
         values[0] = "vgood".to_string();
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(
         table.column("class").unwrap().as_string().unwrap()[0],

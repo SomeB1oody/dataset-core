@@ -1,5 +1,11 @@
+//! Integration tests for the Banknote Authentication dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -10,7 +16,7 @@ use std::fs::{File, copy, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// URL and SHA-256 mirror the constants in `src/banknote_authentication.rs`.
+/// Source URL and SHA-256 checksum used by the loader.
 const BANKNOTE_AUTHENTICATION_URL: &str =
     "https://archive.ics.uci.edu/static/public/267/banknote+authentication.zip";
 const BANKNOTE_AUTHENTICATION_SHA256: &str =
@@ -19,11 +25,10 @@ const BANKNOTE_AUTHENTICATION_SHA256: &str =
 /// The Banknote Authentication dataset has this many samples.
 const N_SAMPLES: usize = 1372;
 
-/// The five column names, in source order.
+/// The 5 column names, in source order.
 const COLUMN_NAMES: [&str; 5] = ["variance", "skewness", "curtosis", "entropy", "class"];
 
-/// Assert the column layout the documentation claims: the names and the column
-/// types.
+/// Check the column names and types.
 fn assert_banknote_authentication_schema(table: &Table) {
     assert_eq!(table.n_columns(), 5);
     assert_eq!(table.names().collect::<Vec<_>>(), COLUMN_NAMES);
@@ -44,8 +49,7 @@ fn assert_banknote_authentication_schema(table: &Table) {
     assert!(matches!(class.data(), ColumnData::Integer(_)));
 }
 
-/// Assert the Banknote Authentication dataset invariants: the schema shape, the
-/// two `class` codes with their exact counts, and the finite numeric features.
+/// Check the schema, the counts of the 2 class codes, and the numeric features for finite values.
 fn assert_banknote_authentication_semantics(table: &Table) {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_banknote_authentication_schema(table);
@@ -91,7 +95,7 @@ fn assert_banknote_authentication_semantics(table: &Table) {
 
 #[test]
 fn test_load_banknote_authentication() {
-    let download_dir = "./test_load_banknote_authentication"; // the loader creates the directory if it does not exist
+    let download_dir = "./test_load_banknote_authentication"; // The loader creates the directory if necessary.
 
     let dataset = BanknoteAuthentication::new(download_dir);
     assert_banknote_authentication_semantics(dataset.data().unwrap());
@@ -153,7 +157,7 @@ fn test_banknote_authentication_no_need_download() {
         remove_dir_all(&temp_dir_path).unwrap();
     }
 
-    // this call uses the cached dataset instead of downloading it again
+    // The loader uses the cached file.
     let dataset = BanknoteAuthentication::new(download_dir);
     assert_eq!(dataset.data().unwrap().n_samples(), N_SAMPLES);
 
@@ -171,7 +175,7 @@ fn test_banknote_authentication_overwrite() {
         fake.write_all(b"fake data").unwrap();
     }
 
-    // this call replaces the fake file with the real dataset
+    // The loader replaces the corrupt cached file with the dataset.
     let dataset = BanknoteAuthentication::new(download_dir);
     assert_eq!(dataset.data().unwrap().n_samples(), N_SAMPLES);
 
@@ -192,12 +196,12 @@ fn test_banknote_authentication_into_data() {
 
     let dataset = BanknoteAuthentication::new(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // `into_data` consumes `dataset`. The table is now fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), 5);
 
-    // Owned labels are correct: one of the two known class codes.
+    // Owned labels are correct: one of the 2 known class codes.
     for (i, &label) in table
         .column("class")
         .unwrap()
@@ -214,7 +218,7 @@ fn test_banknote_authentication_into_data() {
         );
     }
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Numeric(values)) = table.column_mut("variance").map(|c| c.data_mut()) {
         values[0] = 0.5;
     }
@@ -236,8 +240,7 @@ fn test_banknote_authentication_take_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), 5);
 
-    // After `take_data`, the instance resets to unloaded, but remains usable. The
-    // next access reloads the data from the cached file and returns the same table.
+    // `take_data` clears the in-memory table. The next load reads the cached file.
     let reloaded = dataset.data().unwrap();
     assert_eq!(reloaded.n_samples(), N_SAMPLES);
     assert_eq!(reloaded.n_columns(), 5);
@@ -250,10 +253,10 @@ fn test_banknote_authentication_get_data() {
     let download_dir = "./test_banknote_authentication_get_data";
 
     let dataset = BanknoteAuthentication::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
-    // After loading, `get_data` returns the cached table.
+    // After a load, `get_data` returns a reference to the cached table.
     dataset.data().unwrap();
     let table = dataset.get_data().unwrap();
     assert_eq!(table.n_samples(), N_SAMPLES);
@@ -267,7 +270,7 @@ fn test_banknote_authentication_get_data_mut() {
     let download_dir = "./test_banknote_authentication_get_data_mut";
 
     let mut dataset = BanknoteAuthentication::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
     // This loads the dataset, then mutates the cached table in place. No clone
@@ -280,7 +283,7 @@ fn test_banknote_authentication_get_data_mut() {
         values[0] = 0.25;
     }
 
-    // The change persists in the cache. A later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(
         table.column("variance").unwrap().as_numeric().unwrap()[0],

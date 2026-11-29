@@ -1,9 +1,8 @@
-#![cfg(feature = "preprocessing")]
-
 //! Integration tests for the `preprocessing` module.
 //!
-//! The module operates on arrays the caller supplies, so these tests need no
-//! network access. Each test checks a property against hand-built inputs.
+//! The tests use in-memory inputs to check splits, encoders, and scalers.
+
+#![cfg(feature = "preprocessing")]
 
 use dataset_core::DatasetError;
 use dataset_ml::preprocessing::{
@@ -46,7 +45,7 @@ fn train_test_split_partitions_by_ratio() {
     assert_eq!(train.len(), 120);
     assert_eq!(test.len(), 30);
 
-    // Together the two sets cover every row exactly once, so they cannot overlap.
+    // Together the 2 sets cover every row exactly once, so they cannot overlap.
     let combined: Vec<usize> = train.iter().chain(test.iter()).copied().collect();
     assert_is_permutation(&combined, 150);
 
@@ -55,12 +54,11 @@ fn train_test_split_partitions_by_ratio() {
 
 #[test]
 fn train_test_split_keeps_both_sides_non_empty() {
-    // A ratio of 0 would round to an empty test set. train_test_split keeps one
-    // row back instead.
+    // At a ratio of 0, `train_test_split` puts 1 row in the test set.
     let (train, test) = train_test_split(10, 0.0, 1).unwrap();
     assert_eq!((train.len(), test.len()), (9, 1));
 
-    // A ratio of 1 leaves one row for training.
+    // A ratio of 1 leaves 1 row for training.
     let (train, test) = train_test_split(10, 1.0, 1).unwrap();
     assert_eq!((train.len(), test.len()), (1, 9));
 
@@ -101,7 +99,7 @@ fn stratified_split_preserves_class_proportions() {
         100,
     );
 
-    // Each class contributes a quarter of its own members to the test set.
+    // Each class contributes 25% of its members to the test set.
     let test_b = test.iter().filter(|&&i| labels[i] == "b").count();
     assert_eq!(test_b, 5);
     assert_eq!(test.len() - test_b, 20);

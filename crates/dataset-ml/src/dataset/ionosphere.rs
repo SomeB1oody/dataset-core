@@ -1,13 +1,12 @@
 //! Ionosphere dataset.
 //!
-//! A radar system in Goose Bay, Labrador, collected these returns. The system
-//! aimed at free electrons in the ionosphere. "Good" (`g`) radar returns show
-//! evidence of some type of structure in the ionosphere. "Bad" (`b`) returns
-//! pass through the ionosphere instead. The task is to predict the quality of a
-//! return from 34 continuous features.
+//! A radar system in Goose Bay, Labrador, measured returns from the ionosphere.
+//! A return that shows structure has the source label `g` (good).
+//! A return that passes through the ionosphere has the source label `b` (bad).
+//! The task is to predict the label from 34 continuous features.
 //!
 //! The system processed each received signal with an autocorrelation function.
-//! It used 17 pulse numbers. Each pulse gives two attributes: the real part and
+//! It used 17 pulse numbers. Each pulse gives 2 attributes: the real part and
 //! the imaginary part of the complex electromagnetic signal. The source
 //! normalizes the values to about `-1..=1`.
 //!
@@ -55,7 +54,7 @@
 //! ([`Ionosphere::FEATURE_NAMES`](crate::Ionosphere::FEATURE_NAMES)) and `class` as the label
 //! ([`Ionosphere::TARGET`](crate::Ionosphere::TARGET)).
 //!
-//! The first two attributes are degenerate in this collection. `attribute_1`
+//! The first 2 attributes are degenerate in this collection. `attribute_1`
 //! holds `0` or `1`. `attribute_2` is always `0`. The loader keeps both
 //! verbatim, so the schema matches the source exactly.
 //!
@@ -86,7 +85,7 @@ const IONOSPHERE_DATA_URL: &str =
 /// The name of the cached Ionosphere dataset file.
 const IONOSPHERE_FILENAME: &str = "ionosphere.csv";
 
-/// The SHA256 hash of the cached Ionosphere dataset file (`ionosphere.data`'s bytes).
+/// The SHA-256 hash of the cached Ionosphere dataset file (`ionosphere.data`'s bytes).
 const IONOSPHERE_SHA256: &str = "46d52186b84e20be52918adb93e8fb9926b34795ff7504c24350ae0616a04bbd";
 
 /// The name of the dataset.
@@ -104,27 +103,25 @@ const N_COLUMNS: usize = 35;
 /// Source column index of the label (`class`). The label is the **last** column.
 const LABEL_COLUMN: usize = 34;
 
-/// A struct that represents the Ionosphere dataset with lazy loading.
+/// Loader for the Ionosphere dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::ionosphere)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// A system in Goose Bay, Labrador, collected this radar data. The system used
-/// a phased array of 16 high-frequency antennas with a total transmitted power
-/// of about 6.4 kilowatts. Its targets were free electrons in the ionosphere.
-/// "Good" radar returns show evidence of some type of structure in the
-/// ionosphere. "Bad" returns do not show this evidence. Their signals pass
-/// through the ionosphere instead.
+/// A radar system in Goose Bay, Labrador, collected these measurements. It used a phased array of
+/// 16 high-frequency antennas and about 6.4 kilowatts of transmitted power. The radar targeted
+/// free electrons in the ionosphere. The `good` label marks returns that show evidence of
+/// structure in the ionosphere. The `bad` label marks signals that pass through it without
+/// evidence of structure.
 ///
-/// The system processed received signals with an autocorrelation function.
-/// The function took the pulse time and the pulse number as arguments. The
-/// Goose Bay system used 17 pulse numbers. Each pulse has two attributes, the
-/// real and imaginary parts of the complex electromagnetic signal, for a
-/// total of 34 continuous features.
+/// The system used autocorrelation to process the signals by pulse time and pulse number. It
+/// recorded 17 pulse numbers. The real and imaginary components for each pulse give 34 continuous
+/// features.
 ///
-/// # Columns
+/// ## Columns
 ///
 /// | Name | Type | Description |
 /// |------|------|-------------|
@@ -164,34 +161,22 @@ const LABEL_COLUMN: usize = 34;
 /// | `attribute_34` | `Numeric` | pulse 17, imaginary part |
 /// | `class` | `String` | `good` or `bad` |
 ///
-/// The source designates the 34 attributes as the inputs
-/// ([`Ionosphere::FEATURE_NAMES`]) and `class` as the label
-/// ([`Ionosphere::TARGET`]).
+/// [`Ionosphere::FEATURE_NAMES`] names the 34 signal attributes. [`Ionosphere::TARGET`] names the
+/// `class` label.
+/// The signal values range from about `-1` to `1`. The `attribute_1` column contains 0 or 1. The
+/// `attribute_2` column always contains 0.
+/// The loader maps the source labels `g` and `b` to `good` and `bad`.
 ///
-/// The source normalizes the values to about `-1..=1`. The first two attributes
-/// are degenerate in this collection: `attribute_1` is `0` or `1`, and
-/// `attribute_2` is always `0`. The loader keeps them verbatim, so the schema
-/// matches the source exactly. The `class` column maps the source's
-/// single-letter codes to readable names, `g` → `good` and `b` → `bad`.
+/// ## Citation
 ///
-/// See more information at <https://archive.ics.uci.edu/dataset/52/ionosphere>.
+/// V. Sigillito, S. Wing, L. Hutton, and K. Baker. "Ionosphere." UCI Machine Learning Repository.
+/// <https://doi.org/10.24432/C5W01B>
 ///
-/// # Citation
+/// # Examples
 ///
-/// V. Sigillito, S. Wing, L. Hutton, and K. Baker. "Ionosphere," UCI Machine
-/// Learning Repository, \[Online\]. Available: <https://doi.org/10.24432/C5W01B>
-///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::Ionosphere;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./ionosphere";
 ///
 /// let mut dataset = Ionosphere::new(download_dir);
@@ -200,16 +185,12 @@ const LABEL_COLUMN: usize = 34;
 /// assert_eq!(table.n_samples(), 351);
 /// assert_eq!(table.n_columns(), 35);
 ///
-/// // Ask for the feature matrix when you want it.
 /// let features = table.numeric_matrix(&Ionosphere::FEATURE_NAMES).unwrap();
 /// assert_eq!(features.shape(), &[351, 34]);
 ///
-/// // Reach the label column by name.
 /// let class = table.column(Ionosphere::TARGET).unwrap().as_string().unwrap();
 /// assert_eq!(class.len(), 351);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("attribute_1") {
 ///         if let dataset_ml::ColumnData::Numeric(values) = column.data_mut() {
@@ -219,18 +200,15 @@ const LABEL_COLUMN: usize = 34;
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 351);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 351);
 /// ```
 #[derive(Debug)]
 pub struct Ionosphere {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -279,9 +257,6 @@ impl Ionosphere {
 
     /// Create a new Ionosphere instance without loading data.
     ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
-    ///
     /// # Parameters
     ///
     /// - `storage_dir` - The directory that stores the dataset.
@@ -325,9 +300,9 @@ impl Ionosphere {
         for (idx, result) in rdr.records().enumerate() {
             let record =
                 result.map_err(|e| DatasetError::csv_read_error(IONOSPHERE_DATASET_NAME, e))?;
-            let line_num = idx + 1; // headerless file, lines are 1-indexed
+            let line_num = idx + 1; // Count records from 1.
 
-            // Skip blank lines defensively (e.g. a trailing newline).
+            // Skip blank lines defensively (for example a trailing newline).
             if record.iter().all(|f| f.is_empty()) {
                 continue;
             }
@@ -390,68 +365,62 @@ impl Ionosphere {
         Table::new(IONOSPHERE_DATASET_NAME, columns)
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 351 samples and 35 columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File I/O operations fail
-    /// - Data format is invalid (wrong number of columns, unparseable values, an
-    ///   unknown class)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`Ionosphere::data`], this method never runs the loader. If the
-    /// data has not loaded yet, it returns `None` instead of downloading and
-    /// parsing it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`Ionosphere::data`] or
-    /// [`Ionosphere::get_data`] see them.
-    ///
-    /// Like [`Ionosphere::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`Ionosphere::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 351 samples and 35 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -460,19 +429,23 @@ impl Ionosphere {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 351 samples and 35 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

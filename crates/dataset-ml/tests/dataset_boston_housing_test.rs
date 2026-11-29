@@ -1,5 +1,11 @@
+//! Integration tests for the Boston Housing dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -20,8 +26,8 @@ const COLUMN_NAMES: [&str; 14] = [
     "LSTAT", "MEDV",
 ];
 
-/// Assert the column layout the documentation claims: 14 numeric columns in
-/// source order, 13 features and one target named `MEDV`.
+/// Check the column layout for 14 numeric columns in source order, 13 features and 1 target named
+/// `MEDV`.
 fn assert_columns_match_the_docs(table: &Table) {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), 14);
@@ -91,7 +97,7 @@ fn assert_boston_housing_semantics(table: &Table) {
 // Verifies that the Boston Housing dataset loads with the correct column layout,
 // roles, and value domains.
 fn test_load_boston_housing() {
-    let download_dir = "./test_load_boston_housing"; // the loader creates the directory if it does not exist
+    let download_dir = "./test_load_boston_housing"; // The loader creates the directory if necessary.
 
     let dataset = BostonHousing::new(download_dir);
     assert_boston_housing_semantics(dataset.data().unwrap());
@@ -179,11 +185,11 @@ fn test_boston_housing_into_data() {
 
     let dataset = BostonHousing::new(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // into_data() consumed `dataset`. The table is now fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_boston_housing_semantics(&table);
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Numeric(values)) = table.column_mut("CRIM").map(|c| c.data_mut()) {
         values[0] = 0.1;
     }
@@ -203,8 +209,7 @@ fn test_boston_housing_take_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), 14);
 
-    // take_data() resets the instance to unloaded, but it stays usable. The next
-    // access reloads it (from the cached file) and yields the same layout.
+    // `take_data` clears the in-memory table. The next load reads the cached file.
     let reloaded = dataset.data().unwrap();
     assert_eq!(reloaded.n_samples(), N_SAMPLES);
     assert_eq!(reloaded.n_columns(), 14);
@@ -213,12 +218,12 @@ fn test_boston_housing_take_data() {
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_boston_housing_get_data() {
     let download_dir = "./test_boston_housing_get_data";
 
     let dataset = BostonHousing::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
     dataset.data().unwrap();
@@ -235,7 +240,7 @@ fn test_boston_housing_get_data_mut() {
     let download_dir = "./test_boston_housing_get_data_mut";
 
     let mut dataset = BostonHousing::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
     // Mutating the cached column needs no clone or reload.
@@ -246,7 +251,7 @@ fn test_boston_housing_get_data_mut() {
         values[0] = 99.0;
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(table.column("CRIM").unwrap().as_numeric().unwrap()[0], 99.0);
 

@@ -1,19 +1,18 @@
 //! Fashion-MNIST dataset of clothing images.
 //!
-//! 70,000 grayscale images of clothing articles from the Zalando catalog, each
-//! 28×28 pixels, split into a 60,000-image training partition and a
-//! 10,000-image test partition. The task is to recognize which of 10 garment
-//! classes an image shows.
+//! The dataset has 70,000 grayscale clothing images. Each image is 28 x 28 pixels.
+//! The training partition has 60,000 images. The test partition has 10,000 images.
+//! Each label identifies 1 of 10 garment classes.
 //!
-//! Fashion-MNIST matches [`mnist`](crate::dataset::mnist) in image size, class
+//! Fashion-MNIST matches [`crate::dataset::mnist`] in image size, class
 //! count, partition sizes, and file format. Its classes overlap more, so it is
-//! the harder task of the two.
+//! the harder task of the 2.
 //!
 //! **Columns (2):**
 //!
 //! | Name     | Type      | Description                                                                        |
 //! |----------|-----------|------------------------------------------------------------------------------------|
-//! | `pixels` | `Bytes`   | 784 pixel intensities per image, one 28×28 image flattened in row-major order, each value in `0..=255` |
+//! | `pixels` | `Bytes`   | 784 pixel intensities per image, one 28 x 28 image flattened in row-major order, each value in `0..=255` |
 //! | `class`  | `Integer` | the garment class, one of `0`-`9`                                                  |
 //!
 //! The source designates `pixels` as the input
@@ -30,6 +29,10 @@
 //! **Application:** Multi-class image classification / garment recognition
 //!
 //! **Missing values:** none.
+//!
+//! The loader reads 2 gzip-compressed IDX files per partition.
+//! It caches the decompressed files with a `fashion-` prefix.
+//! Fashion-MNIST and MNIST can share a storage directory.
 //!
 //! **Source:** Xiao, H., Rasul, K., and Vollgraf, R. (2017). Fashion-MNIST.
 //! Zalando Research, released under the MIT license.
@@ -80,102 +83,79 @@ const SUBSET_TEST: &[&Partition] = &[&TEST_PARTITION];
 /// Subset selector: both partitions (70,000 images, train followed by test).
 const SUBSET_ALL: &[&Partition] = &[&TRAIN_PARTITION, &TEST_PARTITION];
 
-/// A struct that represents the Fashion-MNIST dataset with lazy loading.
+/// Loader for the Fashion-MNIST dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::fashion_mnist)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// Fashion-MNIST holds 70,000 grayscale images of clothing articles from the
-/// Zalando catalog, each 28×28 pixels, with the garment class each one shows.
-/// It matches [`Mnist`](crate::Mnist) in image size, class count, partition
-/// sizes, and file format, so the two loaders present the same interface.
+/// Fashion-MNIST holds 70,000 grayscale images of clothing from the Zalando catalog. Each image
+/// has 28 x 28 pixels and a garment class label. The image size, class count, partition sizes, and
+/// file format match [`crate::Mnist`]. Garment classes can look similar. Pullovers, coats, and
+/// shirts can be difficult to distinguish.
 ///
-/// Fashion-MNIST is the harder task of the two. The garment classes overlap far
-/// more than the handwritten digits do, and the pullover, coat, and shirt
-/// classes are the ones that confuse a model.
+/// ## Columns
 ///
-/// # Subsets
+/// | Name | Type | Description |
+/// |------|------|-------------|
+/// | `pixels` | `Bytes` | 784 intensities in row-major order, each in `0..=255` |
+/// | `class` | `Integer` | the garment class, `0`-`9` |
 ///
-/// The source ships two partitions, and three constructors select them:
+/// [`FashionMnist::FEATURE_NAMES`] names `pixels`. [`FashionMnist::TARGET`] names `class`.
+/// Each image takes 1 row of 784 bytes. Pixel value 0 represents the background.
+/// A garment can reach the edge of the image.
+/// Reshape a view of a row to `(28, 28)` to read the image without copying the pixels.
+/// The dataset has no missing values.
 ///
-/// - [`FashionMnist::new`]: the training partition, 60,000 images
-/// - [`FashionMnist::new_test`]: the test partition, 10,000 images
-/// - [`FashionMnist::new_all`]: both, 70,000 images, train followed by test
+/// ## Subsets
 ///
-/// Keep the two partitions apart to compare a result with published work. The
-/// standard protocol trains on the 60,000 and reports on the 10,000.
+/// - [`FashionMnist::new`] selects the 60,000 training images.
+/// - [`FashionMnist::new_test`] selects the 10,000 test images.
+/// - [`FashionMnist::new_all`] selects all 70,000 images, with training images first.
 ///
-/// Each partition caches its own two files, so an instance downloads only what
-/// its subset needs.
+/// Train on the training partition and report results on the test partition to compare with
+/// published results.
+/// Each class has 6,000 training images and 1,000 test images.
+/// A random split can change these proportions. Stratify by label to keep the proportions close.
 ///
-/// # Columns
+/// ## Class Names
 ///
-/// | Name     | Type      | Description                                                                        |
-/// |----------|-----------|------------------------------------------------------------------------------------|
-/// | `pixels` | `Bytes`   | 784 pixel intensities per image, one 28×28 image flattened in row-major order, each value in `0..=255` |
-/// | `class`  | `Integer` | the garment class, one of `0`-`9`                                                  |
+/// [`FashionMnist::CLASS_NAMES`] maps label codes to class names.
 ///
-/// The source designates `pixels` as the input
-/// ([`FashionMnist::FEATURE_NAMES`]) and `class` as the label
-/// ([`FashionMnist::TARGET`]).
+/// | Code | Class | Code | Class |
+/// |------|-------|------|-------|
+/// | `0` | T-shirt/top | `5` | Sandal |
+/// | `1` | Trouser | `6` | Shirt |
+/// | `2` | Pullover | `7` | Sneaker |
+/// | `3` | Dress | `8` | Bag |
+/// | `4` | Coat | `9` | Ankle boot |
 ///
-/// Missing values: none.
+/// ## Source Format
 ///
-/// In the `pixels` column, `0` is the background. The column holds one row of
-/// 784 bytes per image. A view of that row shaped `(28, 28)` reads the same
-/// bytes, at no copy. A garment can reach the edge of its frame, so a border
-/// pixel is not always background.
+/// Each partition has 1 gzip-compressed IDX image file and 1 gzip-compressed IDX label file.
+/// Each IDX file starts with a header of big-endian 4-byte integers, followed by the raw bytes.
+/// The loader decompresses only the files for the selected subset and caches them with a
+/// `fashion-` prefix.
+/// The prefix lets [`crate::Mnist`] and `FashionMnist` share a storage directory.
 ///
-/// [`FashionMnist::CLASS_NAMES`] maps a `class` code to its name:
+/// ## License
 ///
-/// | Code | Class       | Code | Class      |
-/// |------|-------------|------|------------|
-/// | `0`  | T-shirt/top | `5`  | Sandal     |
-/// | `1`  | Trouser     | `6`  | Shirt      |
-/// | `2`  | Pullover    | `7`  | Sneaker    |
-/// | `3`  | Dress       | `8`  | Bag        |
-/// | `4`  | Coat        | `9`  | Ankle boot |
+/// Zalando Research distributes the dataset under the MIT License.
+/// See the [Fashion-MNIST repository](https://github.com/zalandoresearch/fashion-mnist).
 ///
-/// The classes are **exactly** balanced: 6,000 images per class in the training
-/// partition and 1,000 per class in the test partition. A plain
-/// [`train_test_split`](crate::preprocessing::train_test_split) therefore needs
-/// no stratification to keep the classes even.
+/// ## Citation
 ///
-/// # Source format
+/// H. Xiao, K. Rasul, and R. Vollgraf (2017). "Fashion-MNIST: a Novel Image Dataset for
+/// Benchmarking Machine Learning Algorithms."
+/// arXiv:1708.07747. <https://arxiv.org/abs/1708.07747>
 ///
-/// The source ships four gzip-compressed IDX files, one image file and one label
-/// file per partition. IDX is a binary format: a big-endian header of 4-byte
-/// integers, then the raw bytes. The storage directory holds each file
-/// **decompressed**, under the source name prefixed with `fashion-`. The
-/// upstream files carry the same names as the MNIST files, and the prefix keeps
-/// them apart. [`Mnist`](crate::Mnist) and `FashionMnist` can therefore share
-/// one storage directory.
+/// # Examples
 ///
-/// See more information at <https://github.com/zalandoresearch/fashion-mnist>.
-///
-/// # License
-///
-/// Zalando Research releases Fashion-MNIST under the MIT license.
-///
-/// # Citation
-///
-/// Xiao, H., Rasul, K., and Vollgraf, R. (2017). "Fashion-MNIST: a Novel Image
-/// Dataset for Benchmarking Machine Learning Algorithms." arXiv:1708.07747.
-/// <https://arxiv.org/abs/1708.07747>
-///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::FashionMnist;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./fashion_mnist";
 ///
 /// let mut dataset = FashionMnist::new(download_dir);
@@ -184,29 +164,22 @@ const SUBSET_ALL: &[&Partition] = &[&TRAIN_PARTITION, &TEST_PARTITION];
 /// assert_eq!(table.n_samples(), 60000);
 /// assert_eq!(table.n_columns(), 2);
 ///
-/// // The `pixels` column holds one 784-byte row per image.
 /// let pixels = table.column("pixels").unwrap().as_bytes().unwrap();
 /// assert_eq!(pixels.shape(), &[60000, 784]);
 ///
-/// // A (n_samples, 28, 28) view reads the same bytes, at no copy.
 /// let images = pixels.view().into_shape_with_order((60000, 28, 28)).unwrap();
 /// assert_eq!(images.shape(), &[60000, 28, 28]);
 ///
-/// // Ask for the feature matrix when you want it. The pixels become `f64`.
 /// let features = table.numeric_matrix(&FashionMnist::FEATURE_NAMES).unwrap();
 /// assert_eq!(features.shape(), &[60000, 784]);
 ///
-/// // Scale the pixels to [0, 1] for a model.
 /// let scaled = features.mapv(|pixel| pixel / 255.0);
 /// assert_eq!(scaled.shape(), &[60000, 784]);
 ///
-/// // Name the class of the first image.
 /// let classes = table.column(FashionMnist::TARGET).unwrap().as_integer().unwrap();
 /// let name = FashionMnist::CLASS_NAMES[classes[0] as usize];
 /// println!("the first image shows a {name}");
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("pixels") {
 ///         if let dataset_ml::ColumnData::Bytes(values) = column.data_mut() {
@@ -216,18 +189,15 @@ const SUBSET_ALL: &[&Partition] = &[&TRAIN_PARTITION, &TEST_PARTITION];
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 60000);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 60000);
 /// ```
 #[derive(Debug)]
 pub struct FashionMnist {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -243,7 +213,8 @@ impl FashionMnist {
     /// A code of `3` names `CLASS_NAMES[3]`, which is `"Dress"`. The order is
     /// the one the source defines.
     ///
-    /// # Example
+    /// # Examples
+    ///
     /// ```
     /// use dataset_ml::FashionMnist;
     ///
@@ -263,11 +234,7 @@ impl FashionMnist {
         "Ankle boot",
     ];
 
-    /// Create a new FashionMnist instance for the **training** partition (60,000
-    /// images) without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
+    /// Create a loader for the 60,000 training images.
     ///
     /// # Parameters
     ///
@@ -275,15 +242,12 @@ impl FashionMnist {
     ///
     /// # Returns
     ///
-    /// - `Self` - a `FashionMnist` instance ready for lazy loading.
+    /// - `Self` - A loader with an empty cache.
     pub fn new(storage_dir: &str) -> Self {
         Self::with_subset(storage_dir, SUBSET_TRAIN)
     }
 
-    /// Create a new FashionMnist instance for the **test** partition (10,000
-    /// images) without loading data.
-    ///
-    /// See [`FashionMnist::new`] for the loading semantics.
+    /// Create a loader for the 10,000 test images.
     ///
     /// # Parameters
     ///
@@ -291,15 +255,12 @@ impl FashionMnist {
     ///
     /// # Returns
     ///
-    /// - `Self` - a `FashionMnist` instance ready for lazy loading.
+    /// - `Self` - A loader with an empty cache.
     pub fn new_test(storage_dir: &str) -> Self {
         Self::with_subset(storage_dir, SUBSET_TEST)
     }
 
-    /// Create a new FashionMnist instance for **all** 70,000 images (the training
-    /// partition followed by the test partition) without loading data.
-    ///
-    /// See [`FashionMnist::new`] for the loading semantics.
+    /// Create a loader for the 70,000 images.
     ///
     /// # Parameters
     ///
@@ -307,7 +268,11 @@ impl FashionMnist {
     ///
     /// # Returns
     ///
-    /// - `Self` - a `FashionMnist` instance ready for lazy loading.
+    /// - `Self` - A loader with an empty cache.
+    ///
+    /// # Notes
+    ///
+    /// The loader puts the training records before the test records.
     pub fn new_all(storage_dir: &str) -> Self {
         Self::with_subset(storage_dir, SUBSET_ALL)
     }
@@ -332,73 +297,64 @@ impl FashionMnist {
         )
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 2 columns. It holds 60,000,
-    ///   10,000, or 70,000 samples, by the constructor you used.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File decompression or I/O operations fail
-    /// - The IDX header holds an unexpected magic number or image size
-    /// - The file holds a different number of images, pixels, or labels than its
-    ///   header states
-    /// - A label falls outside `0..=9`
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if decompression fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`FashionMnist::data`], this method never runs the loader. If the
-    /// data has not loaded yet, it returns `None` instead of downloading and
-    /// parsing it. Use this method when you want the data only if it is already
-    /// cached. This skips the cost of a download and a parse.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`FashionMnist::data`] or
-    /// [`FashionMnist::get_data`] see them.
-    ///
-    /// Like [`FashionMnist::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`FashionMnist::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 2 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or a header
-    /// or length check).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if decompression fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -407,20 +363,24 @@ impl FashionMnist {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 2 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or a header
-    /// or length check).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if decompression fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

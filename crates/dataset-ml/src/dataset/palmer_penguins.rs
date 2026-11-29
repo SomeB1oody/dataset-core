@@ -1,6 +1,6 @@
 //! Palmer Penguins dataset.
 //!
-//! Size measurements for three penguin species, observed on three islands in
+//! Size measurements for 3 penguin species, observed on 3 islands in
 //! the Palmer Archipelago, Antarctica. The task is multi-class classification.
 //! It holds both numeric and text columns, and some values are missing.
 //!
@@ -17,7 +17,7 @@
 //! | `sex`               | `String`  | `male` or `female`                  |
 //! | `year`              | `Numeric` | study year: 2007, 2008, or 2009     |
 //!
-//! The source designates four measurements, `island`, and `sex` as the inputs
+//! The source designates 4 measurements, `island`, and `sex` as the inputs
 //! ([`PalmerPenguins::FEATURE_NAMES`](crate::PalmerPenguins::FEATURE_NAMES)) and `species` as the label
 //! ([`PalmerPenguins::TARGET`](crate::PalmerPenguins::TARGET)).
 //!
@@ -53,35 +53,33 @@ const PENGUINS_DATA_URL: &str =
 /// The name of the Palmer Penguins dataset file.
 const PENGUINS_FILENAME: &str = "penguins.csv";
 
-/// The SHA256 hash of the Palmer Penguins dataset file.
+/// The SHA-256 hash of the Palmer Penguins dataset file.
 const PENGUINS_SHA256: &str = "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93";
 
 /// The name of the dataset
 const PENGUINS_DATASET_NAME: &str = "palmer_penguins";
 
-/// The three species the `species` column names.
+/// The 3 species the `species` column names.
 const SPECIES: [&str; 3] = ["Adelie", "Chinstrap", "Gentoo"];
 
-/// One CSV record of the Palmer Penguins dataset, with fields in source column
-/// order: `species`, `island`, `bill_length_mm`, `bill_depth_mm`,
-/// `flipper_length_mm`, `body_mass_g`, `sex`, `year`.
-///
-/// This loader deserializes every field as a raw `String`. The source encodes
-/// missing values as the literal token `NA`, not as an empty field.
-///
-/// This struct declares its fields in CSV column order, and the loader
-/// deserializes them **positionally**. The loader disables the `csv` crate's
-/// header handling, so this struct does not depend on the exact header
-/// spelling.
+/// A Palmer Penguins record. The parser reads the original text of each field.
 #[derive(Deserialize)]
 struct PenguinRecord {
+    /// Species name from the CSV file.
     species: String,
+    /// Island where researchers observed the penguin.
     island: String,
+    /// Bill length in millimeters.
     bill_length_mm: String,
+    /// Bill depth in millimeters.
     bill_depth_mm: String,
+    /// Flipper length in millimeters.
     flipper_length_mm: String,
+    /// Body mass in grams.
     body_mass_g: String,
+    /// Source sex value.
     sex: String,
+    /// Observation year.
     year: String,
 }
 
@@ -103,64 +101,54 @@ fn clean_categorical(value: String) -> String {
     if value == "NA" { String::new() } else { value }
 }
 
-/// A struct that represents the Palmer Penguins dataset with lazy loading.
+/// Loader for the Palmer Penguins dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the
-/// first load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::palmer_penguins)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// Dr. Kristen Gorman and the Palmer Station Long Term Ecological Research (LTER)
-/// program collected the data and made it available. The data hold size
-/// measurements for adult foraging penguins of three species: Adelie, Chinstrap,
-/// and Gentoo. Researchers observed the penguins on three islands in the Palmer
-/// Archipelago, Antarctica: Biscoe, Dream, and Torgersen. It is a popular,
-/// another multi-class classification task, next to Iris.
+/// Kristen Gorman and the Palmer Station Long Term Ecological Research program collected and
+/// released these data. The dataset holds measurements of adult foraging penguins from 3 species,
+/// Adelie, Chinstrap, and Gentoo. Researchers observed them on 3 islands in the Palmer
+/// Archipelago, Antarctica: Biscoe, Dream, and Torgersen. The task is to classify the penguins by
+/// species.
 ///
-/// # Columns
+/// ## Columns
 ///
-/// | Name                | Type      | Description                        |
-/// |----------------------|-----------|-------------------------------------|
-/// | `species`           | `String`  | `Adelie`, `Chinstrap`, or `Gentoo`  |
-/// | `island`            | `String`  | `Biscoe`, `Dream`, or `Torgersen`   |
-/// | `bill_length_mm`    | `Numeric` | bill length in mm                   |
-/// | `bill_depth_mm`     | `Numeric` | bill depth in mm                    |
-/// | `flipper_length_mm` | `Numeric` | flipper length in mm                |
-/// | `body_mass_g`       | `Numeric` | body mass in g                      |
-/// | `sex`               | `String`  | `male` or `female`                  |
-/// | `year`              | `Numeric` | study year: 2007, 2008, or 2009     |
+/// | Name | Type | Description |
+/// | --- | --- | --- |
+/// | `species` | `String` | `Adelie`, `Chinstrap`, or `Gentoo` |
+/// | `island` | `String` | `Biscoe`, `Dream`, or `Torgersen` |
+/// | `bill_length_mm` | `Numeric` | bill length in mm |
+/// | `bill_depth_mm` | `Numeric` | bill depth in mm |
+/// | `flipper_length_mm` | `Numeric` | flipper length in mm |
+/// | `body_mass_g` | `Numeric` | body mass in g |
+/// | `sex` | `String` | `male` or `female` |
+/// | `year` | `Numeric` | study year: 2007, 2008, or 2009 |
 ///
-/// The source designates four measurements, `island`, and `sex` as the inputs
-/// ([`PalmerPenguins::FEATURE_NAMES`]) and `species` as the label
-/// ([`PalmerPenguins::TARGET`]).
+/// [`Self::FEATURE_NAMES`] lists 4 measurements, `island`, and `sex` as inputs. [`Self::TARGET`]
+/// gives the `species` label. The `year` column records the observation year.
 ///
-/// Missing values: the source encodes them as the literal token `NA`. A numeric
-/// cell becomes `NaN`. A text cell becomes an empty string. The `species`
-/// column is never missing.
+/// The source uses `NA` for missing values. The loader stores a missing numeric value as `NaN` and
+/// a missing text value as an empty string. The `species` column has no missing values.
 ///
-/// See more information at <https://allisonhorst.github.io/palmerpenguins/>
+/// ## Citation
 ///
-/// # Citation
+/// Horst, A. M., Hill, A. P., and Gorman, K. B. (2020).
+/// "palmerpenguins: Palmer Archipelago (Antarctica) penguin data." R package version 0.1.0.
+/// <https://allisonhorst.github.io/palmerpenguins/>
 ///
-/// Horst AM, Hill AP, Gorman KB (2020). "palmerpenguins: Palmer Archipelago
-/// (Antarctica) penguin data." R package version 0.1.0. \[Online\].
-/// Available: <https://allisonhorst.github.io/palmerpenguins/>
+/// Gorman, K. B., Williams, T. D., and Fraser, W. R. (2014).
+/// "Ecological sexual dimorphism and environmental variability within a community of
+/// Antarctic penguins (genus *Pygoscelis*)." PLoS ONE 9(3), e90081.
 ///
-/// Original data: Gorman KB, Williams TD, Fraser WR (2014). "Ecological sexual
-/// dimorphism and environmental variability within a community of Antarctic
-/// penguins (genus *Pygoscelis*)." PLoS ONE 9(3): e90081.
+/// # Examples
 ///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::PalmerPenguins;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./palmer_penguins";
 ///
 /// let mut dataset = PalmerPenguins::new(download_dir);
@@ -169,8 +157,6 @@ fn clean_categorical(value: String) -> String {
 /// assert_eq!(table.n_samples(), 344);
 /// assert_eq!(table.n_columns(), 8);
 ///
-/// // Name the numeric feature columns you want in the matrix. `FEATURE_NAMES`
-/// // also holds text columns, so a numeric matrix call must name a subset.
 /// let measurements = table
 ///     .numeric_matrix(&[
 ///         "bill_length_mm",
@@ -181,12 +167,9 @@ fn clean_categorical(value: String) -> String {
 ///     .unwrap();
 /// assert_eq!(measurements.shape(), &[344, 4]);
 ///
-/// // Reach the label column by name.
 /// let species = table.column(PalmerPenguins::TARGET).unwrap().as_string().unwrap();
 /// assert_eq!(species.len(), 344);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("bill_length_mm") {
 ///         if let dataset_ml::ColumnData::Numeric(values) = column.data_mut() {
@@ -196,18 +179,15 @@ fn clean_categorical(value: String) -> String {
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 344);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 344);
 /// ```
 #[derive(Debug)]
 pub struct PalmerPenguins {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -226,9 +206,6 @@ impl PalmerPenguins {
     pub const TARGET: &'static str = "species";
 
     /// Create a new PalmerPenguins instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -273,7 +250,7 @@ impl PalmerPenguins {
         for (idx, result) in rdr.deserialize::<PenguinRecord>().skip(1).enumerate() {
             let record =
                 result.map_err(|e| DatasetError::csv_read_error(PENGUINS_DATASET_NAME, e))?;
-            let line_num = idx + 2; // +1 for 0-indexed, +1 for header
+            let line_num = idx + 2; // Count records from 1 and include the header.
 
             if !SPECIES.contains(&record.species.as_str()) {
                 return Err(DatasetError::invalid_value(
@@ -342,67 +319,62 @@ impl PalmerPenguins {
         )
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 344 samples and 8 columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File I/O operations fail
-    /// - Data format is invalid (unparseable values, an unknown species)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`PalmerPenguins::data`], this method never runs the loader. If
-    /// the data has not loaded yet, it returns `None` instead of downloading and
-    /// parsing it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`PalmerPenguins::data`] or
-    /// [`PalmerPenguins::get_data`] see them.
-    ///
-    /// Like [`PalmerPenguins::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`PalmerPenguins::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 344 samples and 8 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -411,19 +383,23 @@ impl PalmerPenguins {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 344 samples and 8 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

@@ -1,7 +1,7 @@
 //! Car Evaluation dataset.
 //!
 //! A simple hierarchical decision model produced this dataset. It evaluates cars
-//! using six categorical attributes that describe price and technical
+//! using 6 categorical attributes that describe price and technical
 //! characteristics. The task is to predict a car's overall acceptability.
 //!
 //! **Columns (7):**
@@ -16,11 +16,11 @@
 //! | `safety`   | `String`  | estimated safety: `low`, `med`, `high`        |
 //! | `class`    | `String`  | acceptability: `unacc`, `acc`, `good`, `vgood` |
 //!
-//! The source designates the six attributes as the inputs
+//! The source designates the 6 attributes as the inputs
 //! ([`CarEvaluation::FEATURE_NAMES`](crate::CarEvaluation::FEATURE_NAMES)) and `class` as the label
 //! ([`CarEvaluation::TARGET`](crate::CarEvaluation::TARGET)).
 //!
-//! **Samples:** 1,728 (the full cartesian product of the six attributes)
+//! **Samples:** 1,728 (the full cartesian product of the 6 attributes)
 //! **Application:** Multi-class classification / car acceptability
 //!
 //! **Missing values:** none.
@@ -43,7 +43,7 @@ const CAR_EVALUATION_DATA_URL: &str =
 /// The name of the cached Car Evaluation dataset file.
 const CAR_EVALUATION_FILENAME: &str = "car_evaluation.csv";
 
-/// The SHA256 hash of the cached Car Evaluation dataset file (`car.data`'s bytes).
+/// The SHA-256 hash of the cached Car Evaluation dataset file (`car.data`'s bytes).
 const CAR_EVALUATION_SHA256: &str =
     "b703a9ac69f11e64ce8c223c0a40de4d2e9d769f7fb20be5f8f2e8a619893d83";
 
@@ -73,59 +73,52 @@ const FEATURE_COLUMNS: [(usize, &str); N_FEATURES] = [
     (5, "safety"),
 ];
 
-/// A struct that represents the Car Evaluation dataset with lazy loading.
+/// Loader for the Car Evaluation dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::car_evaluation)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// A simple hierarchical decision model is the source of the Car Evaluation
-/// dataset. Developers built the model to show DEX, an expert system shell for
-/// multi-attribute decision making. The dataset uses a concept structure that
-/// relates overall acceptability (`class`) to price (`buying`, `maint`) and
-/// technical characteristics (`doors`, `persons`, `lug_boot`, `safety`). The
-/// dataset enumerates the full cartesian product of the six attributes' levels.
-/// It has 1,728 records with no missing values. Researchers use it to test
-/// constructive induction and structure discovery methods.
+/// A hierarchical decision model generated the Car Evaluation dataset. The model demonstrates DEX,
+/// an expert system for decisions with multiple attributes. It relates overall acceptability
+/// (`class`) to price (`buying`, `maint`) and technical attributes (`doors`, `persons`,
+/// `lug_boot`, `safety`). The dataset includes every combination of the 6 attributes. It has 1,728
+/// complete records. Researchers use it to test constructive induction and structure discovery
+/// methods.
 ///
-/// # Columns
+/// ## Columns
 ///
-/// | Name       | Type      | Description                                   |
-/// |------------|-----------|-------------------------------------------------|
-/// | `buying`   | `String`  | buying price: `vhigh`, `high`, `med`, `low`   |
-/// | `maint`    | `String`  | maintenance price: `vhigh`, `high`, `med`, `low` |
-/// | `doors`    | `String`  | number of doors: `2`, `3`, `4`, `5more`       |
-/// | `persons`  | `String`  | passenger capacity: `2`, `4`, `more`          |
-/// | `lug_boot` | `String`  | luggage boot size: `small`, `med`, `big`      |
-/// | `safety`   | `String`  | estimated safety: `low`, `med`, `high`        |
-/// | `class`    | `String`  | `unacc`, `acc`, `good`, or `vgood`            |
+/// | Name       | Type     | Description                                      |
+/// | ---------- | -------- | ------------------------------------------------ |
+/// | `buying`   | `String` | buying price: `vhigh`, `high`, `med`, `low`      |
+/// | `maint`    | `String` | maintenance price: `vhigh`, `high`, `med`, `low` |
+/// | `doors`    | `String` | number of doors: `2`, `3`, `4`, `5more`          |
+/// | `persons`  | `String` | passenger capacity: `2`, `4`, `more`             |
+/// | `lug_boot` | `String` | luggage boot size: `small`, `med`, `big`         |
+/// | `safety`   | `String` | estimated safety: `low`, `med`, `high`           |
+/// | `class`    | `String` | `unacc`, `acc`, `good`, or `vgood`               |
 ///
-/// The loader keeps every value as the source spells it. The source
-/// designates the six attributes as the inputs
-/// ([`CarEvaluation::FEATURE_NAMES`]) and `class` as the label
-/// ([`CarEvaluation::TARGET`]).
+/// The loader keeps the categorical values as the source spells them.
+/// [`Self::FEATURE_NAMES`] lists the 6 inputs. [`Self::TARGET`] names the acceptability label.
 ///
-/// Missing values: none.
+/// ## Missing Values
 ///
-/// See more information at <https://archive.ics.uci.edu/dataset/19/car+evaluation>.
+/// The dataset has no missing values.
 ///
-/// # Citation
+/// See the [source dataset](https://archive.ics.uci.edu/dataset/19/car+evaluation).
 ///
-/// Bohanec, M. (1988). Car Evaluation \[Dataset\]. UCI Machine Learning
-/// Repository. <https://doi.org/10.24432/C5JP48>
+/// ## Citation
 ///
-/// # Thread Safety
+/// Bohanec, M. (1988). Car Evaluation. UCI Machine Learning Repository.
+/// <https://doi.org/10.24432/C5JP48>
 ///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
+/// # Examples
 ///
-/// # Example
 /// ```no_run
 /// use dataset_ml::CarEvaluation;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./car_evaluation";
 ///
 /// let mut dataset = CarEvaluation::new(download_dir);
@@ -134,16 +127,12 @@ const FEATURE_COLUMNS: [(usize, &str); N_FEATURES] = [
 /// assert_eq!(table.n_samples(), 1728);
 /// assert_eq!(table.n_columns(), 7);
 ///
-/// // Every feature is a string, so reach each one by name.
 /// let buying = table.column("buying").unwrap().as_string().unwrap();
 /// assert_eq!(buying.len(), 1728);
 ///
-/// // Reach the label column by name.
 /// let class = table.column(CarEvaluation::TARGET).unwrap().as_string().unwrap();
 /// assert_eq!(class.len(), 1728);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("buying") {
 ///         if let dataset_ml::ColumnData::String(values) = column.data_mut() {
@@ -153,18 +142,15 @@ const FEATURE_COLUMNS: [(usize, &str); N_FEATURES] = [
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 1728);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 1728);
 /// ```
 #[derive(Debug)]
 pub struct CarEvaluation {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -177,9 +163,6 @@ impl CarEvaluation {
     pub const TARGET: &'static str = "class";
 
     /// Create a new CarEvaluation instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -228,9 +211,9 @@ impl CarEvaluation {
         for (idx, result) in rdr.records().enumerate() {
             let record =
                 result.map_err(|e| DatasetError::csv_read_error(CAR_EVALUATION_DATASET_NAME, e))?;
-            let line_num = idx + 1; // headerless file, lines are 1-indexed
+            let line_num = idx + 1; // Count records from 1.
 
-            // Skip blank lines defensively (e.g. a trailing newline).
+            // Skip blank lines defensively (for example a trailing newline).
             if record.iter().all(|f| f.is_empty()) {
                 continue;
             }
@@ -287,68 +270,62 @@ impl CarEvaluation {
         Table::new(CAR_EVALUATION_DATASET_NAME, columns)
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 1,728 samples and 7
-    ///   columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File I/O operations fail
-    /// - Data format is invalid (wrong number of columns, an empty value)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`CarEvaluation::data`], this method never runs the loader. If the
-    /// data has not loaded yet, it returns `None` instead of downloading and
-    /// parsing it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`CarEvaluation::data`] or
-    /// [`CarEvaluation::get_data`] see them.
-    ///
-    /// Like [`CarEvaluation::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`CarEvaluation::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 1,728 samples and 7 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -357,19 +334,23 @@ impl CarEvaluation {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 1,728 samples and 7 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

@@ -1,5 +1,10 @@
+//! Integration tests for the Covertype dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -11,10 +16,10 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// SHA256 of the cached (decompressed) Cover Type dataset file (`covtype.csv`).
+/// SHA-256 of the cached (decompressed) Cover Type dataset file (`covtype.csv`).
 const COVTYPE_SHA256: &str = "0a9371cef7c964b5475d6053cc3e0894a5aa6f65ad1ed3ecb01c45aa96217945";
 
-/// Check every Nth row to keep the 581k×54 semantic assertions fast.
+/// Check every Nth row to keep the 581,000 x 54 semantic assertions fast.
 const ROW_STRIDE: usize = 5000;
 
 /// Number of samples.
@@ -46,7 +51,7 @@ const QUANTITATIVE_NAMES: [&str; 10] = [
     "Horizontal_Distance_To_Fire_Points",
 ];
 
-/// Build the 55 column names the documentation claims, in source order.
+/// Build the 55 column names in source order.
 fn expected_column_names() -> Vec<String> {
     let mut names: Vec<String> = QUANTITATIVE_NAMES.iter().map(|n| n.to_string()).collect();
     names.extend((0..N_WILDERNESS).map(|i| format!("Wilderness_Area_{i}")));
@@ -60,8 +65,7 @@ fn cover_type_of(table: &Table) -> &Array1<i64> {
     table.column(Covtype::TARGET).unwrap().as_integer().unwrap()
 }
 
-/// Assert the column layout the documentation claims: the names and the column
-/// types.
+/// Check the column names and types.
 fn assert_covtype_columns(table: &Table) {
     let names = expected_column_names();
 
@@ -89,10 +93,10 @@ fn assert_covtype_columns(table: &Table) {
 }
 
 #[test]
-// Verifies that the Cover Type dataset loads with the correct column layout,
-// label set, and one-hot structure of the wilderness/soil feature blocks.
+// Checks the column layout, the label set, and the one-hot feature blocks for wilderness areas and
+// soil types.
 fn test_load_covtype() {
-    let download_dir = "./test_load_covtype"; // the loader creates this directory if it is missing
+    let download_dir = "./test_load_covtype"; // The loader creates the directory if necessary.
 
     let dataset = Covtype::new(download_dir);
     let table = dataset.data().unwrap();
@@ -110,7 +114,7 @@ fn test_load_covtype() {
         "Covtype should have exactly the seven cover-type classes 1..=7"
     );
 
-    // The codes start at 1, so a code indexes CLASS_NAMES after you subtract 1.
+    // Subtract 1 from a code to get its index in `CLASS_NAMES`.
     assert_eq!(Covtype::CLASS_NAMES.len(), unique_labels.len());
     for &code in &unique_labels {
         assert!(
@@ -246,11 +250,11 @@ fn test_covtype_into_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(cover_type_of(&table).len(), N_SAMPLES);
 
-    // Owned labels are correct: exactly the seven cover-type classes.
+    // Owned labels are correct: exactly the 7 cover-type classes.
     let unique_labels: HashSet<_> = cover_type_of(&table).iter().copied().collect();
     assert_eq!(unique_labels, (1i64..=7).collect::<HashSet<_>>());
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Numeric(values)) = table.column_mut("Elevation").map(|c| c.data_mut()) {
         values[0] = 1234.0;
     }
@@ -263,15 +267,15 @@ fn test_covtype_into_data() {
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_covtype_get_data() {
     let download_dir = "./test_covtype_get_data";
 
     let dataset = Covtype::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
-    // After loading, get_data() returns the cached reference.
+    // After a load, `get_data` returns a reference to the cached table.
     dataset.data().unwrap();
     let table = dataset.get_data().unwrap();
     assert_eq!(table.n_samples(), N_SAMPLES);
@@ -282,8 +286,7 @@ fn test_covtype_get_data() {
 }
 
 #[test]
-// Verifies that CLASS_NAMES names the seven cover types in the source's order.
-// This needs no download.
+// Verifies that CLASS_NAMES names the 7 cover types in the source's order. This needs no download.
 fn test_covtype_class_names() {
     assert_eq!(Covtype::CLASS_NAMES.len(), 7);
     assert_eq!(

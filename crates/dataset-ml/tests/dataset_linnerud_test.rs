@@ -1,5 +1,11 @@
+//! Integration tests for the Linnerud dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -10,9 +16,8 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// The pinned source URLs, filenames, and SHA-256 hashes of the two Linnerud
-/// files. This file mirrors them here, so the cache-reuse and overwrite tests
-/// stay in sync with the loader.
+/// The pinned source URLs, filenames, and SHA-256 hashes of the 2 Linnerud files. This file
+/// mirrors them here, so the cache-reuse and overwrite tests stay in sync with the loader.
 const LINNERUD_EXERCISE_URL: &str = "https://raw.githubusercontent.com/scikit-learn/scikit-learn/main/sklearn/datasets/data/linnerud_exercise.csv";
 const LINNERUD_PHYSIOLOGICAL_URL: &str = "https://raw.githubusercontent.com/scikit-learn/scikit-learn/main/sklearn/datasets/data/linnerud_physiological.csv";
 const LINNERUD_EXERCISE_FILENAME: &str = "linnerud_exercise.csv";
@@ -25,11 +30,11 @@ const LINNERUD_PHYSIOLOGICAL_SHA256: &str =
 /// Number of samples.
 const N_SAMPLES: usize = 20;
 
-/// The six column names, in scikit-learn column order.
+/// The 6 column names, in scikit-learn column order.
 const COLUMN_NAMES: [&str; 6] = ["Chins", "Situps", "Jumps", "Weight", "Waist", "Pulse"];
 
-/// Assert the column layout the documentation claims: six numeric columns, three
-/// exercise features followed by three physiological targets.
+/// Check the column layout for 6 numeric columns, 3 exercise features followed by 3 physiological
+/// targets.
 fn assert_columns_match_the_docs(table: &Table) {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), 6);
@@ -37,7 +42,7 @@ fn assert_columns_match_the_docs(table: &Table) {
 
     assert_eq!(Linnerud::FEATURE_NAMES, ["Chins", "Situps", "Jumps"]);
 
-    // Three target columns make this a multi-output regression task.
+    // 3 target columns make this a multi-output regression task.
     assert_eq!(Linnerud::TARGET_NAMES, ["Weight", "Waist", "Pulse"]);
 
     for column in table.columns() {
@@ -67,8 +72,7 @@ fn assert_matrix_ok(matrix: &ndarray::Array2<f64>) {
     }
 }
 
-/// Assert both role matrices carry the shape and the finite values the
-/// documentation claims.
+/// Check the shapes and finite values in the feature and target matrices.
 fn assert_linnerud_matrices(table: &Table) {
     assert_matrix_ok(&table.numeric_matrix(&Linnerud::FEATURE_NAMES).unwrap());
     assert_matrix_ok(&table.numeric_matrix(&Linnerud::TARGET_NAMES).unwrap());
@@ -78,7 +82,7 @@ fn assert_linnerud_matrices(table: &Table) {
 // Verifies that the Linnerud dataset loads with the correct column layout and
 // reference values.
 fn test_load_linnerud() {
-    // If the directory does not exist, the code creates it.
+    // The loader creates the directory if necessary.
     let download_dir = "./test_load_linnerud";
 
     let dataset = Linnerud::new(download_dir);
@@ -98,7 +102,7 @@ fn test_load_linnerud() {
     assert_eq!(value("Waist"), 36.0, "Waist[0] should be 36");
     assert_eq!(value("Pulse"), 50.0, "Pulse[0] should be 50");
 
-    // Targets are continuous regression values across all three columns.
+    // Targets are continuous regression values across all 3 columns.
     for name in Linnerud::TARGET_NAMES {
         let column = table.column(name).unwrap();
         let mut distinct: Vec<f64> = column.as_numeric().unwrap().to_vec();
@@ -116,8 +120,7 @@ fn test_load_linnerud() {
 }
 
 #[test]
-// Verifies that a column reached by name holds the same values as its position
-// in the role matrix it belongs to.
+// Checks that each named column matches the corresponding column in the feature or target matrix.
 fn test_linnerud_columns_agree_with_the_matrices() {
     let download_dir = "./test_linnerud_columns_agree_with_the_matrices";
 
@@ -217,12 +220,12 @@ fn test_linnerud_into_data() {
 
     let dataset = Linnerud::new(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // into_data() consumes `dataset`. The returned table is fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_columns_match_the_docs(&table);
     assert_linnerud_matrices(&table);
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Numeric(values)) = table.column_mut("Chins").map(|c| c.data_mut()) {
         values[0] = 6.0;
     }
@@ -242,8 +245,7 @@ fn test_linnerud_take_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), 6);
 
-    // After take_data, the instance resets to unloaded but stays usable. The next
-    // access reloads it (from the cached files) and yields the same layout.
+    // `take_data` clears the in-memory table. The next load uses the cached files.
     let reloaded = dataset.data().unwrap();
     assert_eq!(reloaded.n_samples(), N_SAMPLES);
     assert_eq!(reloaded.n_columns(), 6);
@@ -252,15 +254,15 @@ fn test_linnerud_take_data() {
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_linnerud_get_data() {
     let download_dir = "./test_linnerud_get_data";
 
     let dataset = Linnerud::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
-    // After loading, get_data() returns the cached reference.
+    // After a load, `get_data` returns a reference to the cached table.
     dataset.data().unwrap();
     let table = dataset.get_data().unwrap();
     assert_eq!(table.n_samples(), N_SAMPLES);
@@ -275,10 +277,10 @@ fn test_linnerud_get_data_mut() {
     let download_dir = "./test_linnerud_get_data_mut";
 
     let mut dataset = Linnerud::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
-    // The mutation happens in place. It needs no clone and no reload.
+    // The caller edits the cached table in place.
     dataset.data().unwrap();
     if let Some(table) = dataset.get_data_mut()
         && let Some(ColumnData::Numeric(values)) = table.column_mut("Chins").map(|c| c.data_mut())
@@ -286,7 +288,7 @@ fn test_linnerud_get_data_mut() {
         values[0] = 99.0;
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(
         table.column("Chins").unwrap().as_numeric().unwrap()[0],

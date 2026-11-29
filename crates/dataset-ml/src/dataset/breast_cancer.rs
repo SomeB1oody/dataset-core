@@ -7,10 +7,8 @@
 //!
 //! The source measures 10 properties of each cell nucleus: `radius`, `texture`,
 //! `perimeter`, `area`, `smoothness`, `compactness`, `concavity`,
-//! `concave_points`, `symmetry`, and `fractal_dimension`. For each property the
-//! source reports three statistics: the mean (`_mean`), the standard error
-//! (`_se`), and the worst value (`_worst`, the mean of the three largest
-//! values). This gives 30 feature columns.
+//! `concave_points`, `symmetry`, and `fractal_dimension`. The source reports 3 statistics per property.
+//! It reports the mean (`_mean`), standard error (`_se`), and mean of the 3 largest values (`_worst`). This gives 30 feature columns.
 //!
 //! **Columns (31):**
 //!
@@ -80,140 +78,151 @@ const BREAST_CANCER_DATA_URL: &str =
 /// The name of the Breast Cancer dataset file.
 const BREAST_CANCER_FILENAME: &str = "breast_cancer.csv";
 
-/// The SHA256 hash of the Breast Cancer dataset file.
+/// The SHA-256 hash of the Breast Cancer dataset file.
 const BREAST_CANCER_SHA256: &str =
     "d606af411f3e5be8a317a5a8b652b425aaf0ff38ca683d5327ffff94c3695f4a";
 
 /// The name of the dataset
 const BREAST_CANCER_DATASET_NAME: &str = "breast_cancer";
 
-/// The number of features per sample (10 measurements × {mean, se, worst}).
+/// The number of features per sample (10 measurements x {mean, se, worst}).
 const N_FEATURES: usize = 30;
 
-/// One CSV record of the Breast Cancer dataset holds an ID column, the
-/// `M`/`B` diagnosis, and 30 `f64` features. The features are `mean`, `se`,
-/// and `worst` for each of the 10 base measurements, in that block order.
-///
-/// The struct declares its fields in CSV column order. The loader disables
-/// csv's header handling, so csv deserializes the fields **positionally**.
-/// This matches the headerless `wdbc.data` layout.
+/// A Breast Cancer record in the source column order.
 #[derive(Deserialize)]
 struct BreastCancerRecord {
     /// The sample ID. This field consumes the first CSV column positionally.
     /// It is not a feature. The loader never reads it.
     #[allow(dead_code)]
     id: u64,
+    /// Source diagnosis code, `M` or `B`.
     diagnosis: String,
+    /// Mean for radius.
     radius_mean: f64,
+    /// Mean for texture.
     texture_mean: f64,
+    /// Mean for perimeter.
     perimeter_mean: f64,
+    /// Mean for area.
     area_mean: f64,
+    /// Mean for smoothness.
     smoothness_mean: f64,
+    /// Mean for compactness.
     compactness_mean: f64,
+    /// Mean for concavity.
     concavity_mean: f64,
+    /// Mean for concave points.
     concave_points_mean: f64,
+    /// Mean for symmetry.
     symmetry_mean: f64,
+    /// Mean for fractal dimension.
     fractal_dimension_mean: f64,
+    /// Standard error for radius.
     radius_se: f64,
+    /// Standard error for texture.
     texture_se: f64,
+    /// Standard error for perimeter.
     perimeter_se: f64,
+    /// Standard error for area.
     area_se: f64,
+    /// Standard error for smoothness.
     smoothness_se: f64,
+    /// Standard error for compactness.
     compactness_se: f64,
+    /// Standard error for concavity.
     concavity_se: f64,
+    /// Standard error for concave points.
     concave_points_se: f64,
+    /// Standard error for symmetry.
     symmetry_se: f64,
+    /// Standard error for fractal dimension.
     fractal_dimension_se: f64,
+    /// Mean of the 3 largest values for radius.
     radius_worst: f64,
+    /// Mean of the 3 largest values for texture.
     texture_worst: f64,
+    /// Mean of the 3 largest values for perimeter.
     perimeter_worst: f64,
+    /// Mean of the 3 largest values for area.
     area_worst: f64,
+    /// Mean of the 3 largest values for smoothness.
     smoothness_worst: f64,
+    /// Mean of the 3 largest values for compactness.
     compactness_worst: f64,
+    /// Mean of the 3 largest values for concavity.
     concavity_worst: f64,
+    /// Mean of the 3 largest values for concave points.
     concave_points_worst: f64,
+    /// Mean of the 3 largest values for symmetry.
     symmetry_worst: f64,
+    /// Mean of the 3 largest values for fractal dimension.
     fractal_dimension_worst: f64,
 }
 
-/// A struct that represents the Breast Cancer Wisconsin (Diagnostic) dataset
-/// with lazy loading.
+/// Loader for the Breast Cancer Wisconsin (Diagnostic) dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::breast_cancer)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// This dataset's features come from a digitized image of a fine needle
-/// aspirate (FNA) of a breast mass. They describe characteristics of the cell
-/// nuclei in the image. The source measures 10 properties of each cell nucleus:
-/// radius, texture, perimeter, area, smoothness, compactness, concavity,
-/// concave points, symmetry, and fractal dimension. For each property the source
-/// reports the mean, the standard error, and the "worst" value (the mean of the
-/// three largest values). This gives 30 feature columns.
+/// The features describe cell nuclei in a digitized image of a fine-needle aspirate from a breast
+/// mass. The source measures 10 properties of each nucleus, including radius, texture, perimeter,
+/// area, and smoothness. The other properties are compactness, concavity, concave points,
+/// symmetry, and fractal dimension. Each property has 3 summaries: the mean, the standard error,
+/// and the mean of its 3 largest values. These summaries give 30 feature columns.
 ///
-/// # Columns
+/// ## Columns
 ///
-/// | Name | Type | Description |
-/// |------|------|-------------|
-/// | `diagnosis` | `String` | `malignant` or `benign` |
-/// | `radius_mean` | `Numeric` | mean of `radius` |
-/// | `texture_mean` | `Numeric` | mean of `texture` |
-/// | `perimeter_mean` | `Numeric` | mean of `perimeter` |
-/// | `area_mean` | `Numeric` | mean of `area` |
-/// | `smoothness_mean` | `Numeric` | mean of `smoothness` |
-/// | `compactness_mean` | `Numeric` | mean of `compactness` |
-/// | `concavity_mean` | `Numeric` | mean of `concavity` |
-/// | `concave_points_mean` | `Numeric` | mean of `concave_points` |
-/// | `symmetry_mean` | `Numeric` | mean of `symmetry` |
-/// | `fractal_dimension_mean` | `Numeric` | mean of `fractal_dimension` |
-/// | `radius_se` | `Numeric` | standard error of `radius` |
-/// | `texture_se` | `Numeric` | standard error of `texture` |
-/// | `perimeter_se` | `Numeric` | standard error of `perimeter` |
-/// | `area_se` | `Numeric` | standard error of `area` |
-/// | `smoothness_se` | `Numeric` | standard error of `smoothness` |
-/// | `compactness_se` | `Numeric` | standard error of `compactness` |
-/// | `concavity_se` | `Numeric` | standard error of `concavity` |
-/// | `concave_points_se` | `Numeric` | standard error of `concave_points` |
-/// | `symmetry_se` | `Numeric` | standard error of `symmetry` |
-/// | `fractal_dimension_se` | `Numeric` | standard error of `fractal_dimension` |
-/// | `radius_worst` | `Numeric` | worst value of `radius` |
-/// | `texture_worst` | `Numeric` | worst value of `texture` |
-/// | `perimeter_worst` | `Numeric` | worst value of `perimeter` |
-/// | `area_worst` | `Numeric` | worst value of `area` |
-/// | `smoothness_worst` | `Numeric` | worst value of `smoothness` |
-/// | `compactness_worst` | `Numeric` | worst value of `compactness` |
-/// | `concavity_worst` | `Numeric` | worst value of `concavity` |
-/// | `concave_points_worst` | `Numeric` | worst value of `concave_points` |
-/// | `symmetry_worst` | `Numeric` | worst value of `symmetry` |
-/// | `fractal_dimension_worst` | `Numeric` | worst value of `fractal_dimension` |
+/// | Name                      | Type      | Description                                         |
+/// | ------------------------- | --------- | --------------------------------------------------- |
+/// | `diagnosis`               | `String`  | `malignant` or `benign`                             |
+/// | `radius_mean`             | `Numeric` | mean of `radius`                                    |
+/// | `texture_mean`            | `Numeric` | mean of `texture`                                   |
+/// | `perimeter_mean`          | `Numeric` | mean of `perimeter`                                 |
+/// | `area_mean`               | `Numeric` | mean of `area`                                      |
+/// | `smoothness_mean`         | `Numeric` | mean of `smoothness`                                |
+/// | `compactness_mean`        | `Numeric` | mean of `compactness`                               |
+/// | `concavity_mean`          | `Numeric` | mean of `concavity`                                 |
+/// | `concave_points_mean`     | `Numeric` | mean of `concave_points`                            |
+/// | `symmetry_mean`           | `Numeric` | mean of `symmetry`                                  |
+/// | `fractal_dimension_mean`  | `Numeric` | mean of `fractal_dimension`                         |
+/// | `radius_se`               | `Numeric` | standard error of `radius`                          |
+/// | `texture_se`              | `Numeric` | standard error of `texture`                         |
+/// | `perimeter_se`            | `Numeric` | standard error of `perimeter`                       |
+/// | `area_se`                 | `Numeric` | standard error of `area`                            |
+/// | `smoothness_se`           | `Numeric` | standard error of `smoothness`                      |
+/// | `compactness_se`          | `Numeric` | standard error of `compactness`                     |
+/// | `concavity_se`            | `Numeric` | standard error of `concavity`                       |
+/// | `concave_points_se`       | `Numeric` | standard error of `concave_points`                  |
+/// | `symmetry_se`             | `Numeric` | standard error of `symmetry`                        |
+/// | `fractal_dimension_se`    | `Numeric` | standard error of `fractal_dimension`               |
+/// | `radius_worst`            | `Numeric` | mean of the 3 largest values of `radius`            |
+/// | `texture_worst`           | `Numeric` | mean of the 3 largest values of `texture`           |
+/// | `perimeter_worst`         | `Numeric` | mean of the 3 largest values of `perimeter`         |
+/// | `area_worst`              | `Numeric` | mean of the 3 largest values of `area`              |
+/// | `smoothness_worst`        | `Numeric` | mean of the 3 largest values of `smoothness`        |
+/// | `compactness_worst`       | `Numeric` | mean of the 3 largest values of `compactness`       |
+/// | `concavity_worst`         | `Numeric` | mean of the 3 largest values of `concavity`         |
+/// | `concave_points_worst`    | `Numeric` | mean of the 3 largest values of `concave_points`    |
+/// | `symmetry_worst`          | `Numeric` | mean of the 3 largest values of `symmetry`          |
+/// | `fractal_dimension_worst` | `Numeric` | mean of the 3 largest values of `fractal_dimension` |
 ///
-/// The source designates the 30 cell-nucleus measurements as the inputs
-/// ([`BreastCancer::FEATURE_NAMES`]) and `diagnosis` as the label
-/// ([`BreastCancer::TARGET`]).
+/// [`Self::FEATURE_NAMES`] lists the 30 measurements. [`Self::TARGET`] names the diagnosis label.
+/// Each source record starts with a sample ID. The loader drops that ID.
 ///
-/// The source file also starts every record with a sample ID. The ID names no
-/// measurement, so the table drops it.
+/// ## Citation
 ///
-/// See more information at <https://archive.ics.uci.edu/dataset/17/breast+cancer+wisconsin+diagnostic>
+/// Wolberg, W., Mangasarian, O., Street, N., and Street, W. (1995).
+/// Breast Cancer Wisconsin (Diagnostic). UCI Machine Learning Repository.
+/// <https://doi.org/10.24432/C5DW2B>
 ///
-/// # Citation
+/// # Examples
 ///
-/// W. Wolberg, O. Mangasarian, N. Street, and W. Street. "Breast Cancer
-/// Wisconsin (Diagnostic)," UCI Machine Learning Repository, \[Online\].
-/// Available: <https://doi.org/10.24432/C5DW2B>
-///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::BreastCancer;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./breast_cancer";
 ///
 /// let mut dataset = BreastCancer::new(download_dir);
@@ -222,16 +231,12 @@ struct BreastCancerRecord {
 /// assert_eq!(table.n_samples(), 569);
 /// assert_eq!(table.n_columns(), 31);
 ///
-/// // Ask for the feature matrix when you want it.
 /// let features = table.numeric_matrix(&BreastCancer::FEATURE_NAMES).unwrap();
 /// assert_eq!(features.shape(), &[569, 30]);
 ///
-/// // Reach one column by name.
 /// let diagnosis = table.column(BreastCancer::TARGET).unwrap().as_string().unwrap();
 /// assert_eq!(diagnosis.len(), 569);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("radius_mean") {
 ///         if let dataset_ml::ColumnData::Numeric(values) = column.data_mut() {
@@ -241,18 +246,15 @@ struct BreastCancerRecord {
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 569);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 569);
 /// ```
 #[derive(Debug)]
 pub struct BreastCancer {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -295,9 +297,6 @@ impl BreastCancer {
     pub const TARGET: &'static str = "diagnosis";
 
     /// Create a new BreastCancer instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -373,7 +372,7 @@ impl BreastCancer {
                 symmetry_worst,
                 fractal_dimension_worst,
             } = result.map_err(|e| DatasetError::csv_read_error(BREAST_CANCER_DATASET_NAME, e))?;
-            let line_num = idx + 1; // headerless file, lines are 1-indexed
+            let line_num = idx + 1; // Count records from 1.
 
             features.extend_from_slice(&[
                 radius_mean,
@@ -446,67 +445,62 @@ impl BreastCancer {
         Table::new(BREAST_CANCER_DATASET_NAME, columns)
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 569 samples and 31 columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File I/O operations fail
-    /// - Data format is invalid (unparseable values, an unknown diagnosis)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`BreastCancer::data`], this method never runs the loader. If the
-    /// data has not loaded yet, it returns `None` instead of downloading and
-    /// parsing it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`BreastCancer::data`] or
-    /// [`BreastCancer::get_data`] see them.
-    ///
-    /// Like [`BreastCancer::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`BreastCancer::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 569 samples and 31 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -515,19 +509,23 @@ impl BreastCancer {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 569 samples and 31 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

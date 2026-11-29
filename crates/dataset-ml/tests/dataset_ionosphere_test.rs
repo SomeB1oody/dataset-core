@@ -1,5 +1,11 @@
+//! Integration tests for the Ionosphere dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -26,7 +32,7 @@ const N_FEATURES: usize = 34;
 const N_GOOD: usize = 225;
 const N_BAD: usize = 126;
 
-/// The 35 column names, in source order. The docs claim this exact layout.
+/// The 35 column names, in source order.
 const COLUMN_NAMES: [&str; 35] = [
     "attribute_1",
     "attribute_2",
@@ -65,7 +71,7 @@ const COLUMN_NAMES: [&str; 35] = [
     "class",
 ];
 
-/// Assert the column layout the docs claim.
+/// Check the column names and types.
 fn assert_ionosphere_schema(table: &Table) {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), COLUMN_NAMES.len());
@@ -87,13 +93,11 @@ fn assert_ionosphere_schema(table: &Table) {
     }
 }
 
-/// Checks the Ionosphere dataset invariants: the schema, the two `class`
-/// classes with their exact distribution, and the normalized numeric feature
-/// domain.
+/// Check the schema and the counts of the 2 classes. Check the range of the numeric features.
 fn assert_ionosphere_semantics(table: &Table) {
     assert_ionosphere_schema(table);
 
-    // Labels are one of the two mapped names, and both classes are present.
+    // Labels are one of the 2 mapped names, and both classes are present.
     let class = table
         .column(Ionosphere::TARGET)
         .unwrap()
@@ -146,7 +150,7 @@ fn assert_ionosphere_semantics(table: &Table) {
 // Verifies that the Ionosphere dataset loads with the correct column layout,
 // class distribution, and normalized feature domain.
 fn test_load_ionosphere() {
-    let download_dir = "./test_load_ionosphere"; // if the directory does not exist, the code creates it
+    let download_dir = "./test_load_ionosphere"; // The loader creates the directory if necessary.
 
     let dataset = Ionosphere::new(download_dir);
     assert_ionosphere_semantics(dataset.data().unwrap());
@@ -241,7 +245,7 @@ fn test_ionosphere_into_data() {
         );
     }
 
-    // The owned table allows direct mutation and needs no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Numeric(values)) = table.column_mut("attribute_1").map(|c| c.data_mut())
     {
         values[0] = 0.5;
@@ -265,8 +269,7 @@ fn test_ionosphere_take_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), COLUMN_NAMES.len());
 
-    // After take_data, the instance resets to unloaded but stays usable. The next
-    // access reloads it from the cached file and yields the same table.
+    // `take_data` clears the in-memory table. The next load uses the cached file.
     let reloaded = dataset.data().unwrap();
     assert_eq!(reloaded.n_samples(), N_SAMPLES);
     assert_eq!(reloaded.n_columns(), COLUMN_NAMES.len());
@@ -275,15 +278,15 @@ fn test_ionosphere_take_data() {
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_ionosphere_get_data() {
     let download_dir = "./test_ionosphere_get_data";
 
     let dataset = Ionosphere::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
-    // After loading, get_data() returns the cached reference.
+    // After a load, `get_data` returns a reference to the cached table.
     dataset.data().unwrap();
     let table = dataset.get_data().unwrap();
     assert_eq!(table.n_samples(), N_SAMPLES);
@@ -298,7 +301,7 @@ fn test_ionosphere_get_data_mut() {
     let download_dir = "./test_ionosphere_get_data_mut";
 
     let mut dataset = Ionosphere::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
     // get_data_mut() mutates the cached table in place. It needs no clone or reload.
@@ -310,7 +313,7 @@ fn test_ionosphere_get_data_mut() {
         values[0] = 0.25;
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(
         table.column("attribute_1").unwrap().as_numeric().unwrap()[0],

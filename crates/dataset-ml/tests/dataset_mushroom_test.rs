@@ -1,5 +1,10 @@
+//! Integration tests for the Mushroom dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -11,7 +16,7 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// SHA256 of the cached Mushroom dataset file (`mushroom.csv`).
+/// SHA-256 of the cached Mushroom dataset file (`mushroom.csv`).
 const MUSHROOM_SHA256: &str = "e65d082030501a3ebcbcd7c9f7c71aa9d28fdfff463bf4cf4716a3fe13ac360e";
 
 /// The Mushroom dataset has this many samples.
@@ -47,8 +52,7 @@ const COLUMN_NAMES: [&str; 23] = [
     "habitat",
 ];
 
-/// Assert the column layout the documentation claims: the names and the
-/// types.
+/// Check the column names and types.
 fn assert_mushroom_schema(table: &Table) {
     // Every name in the loader's constants reaches a real column.
     for name in Mushroom::FEATURE_NAMES {
@@ -84,14 +88,13 @@ fn assert_mushroom_schema(table: &Table) {
     assert_eq!(Mushroom::TARGET, COLUMN_NAMES[0]);
 }
 
-/// Assert the Mushroom dataset invariants: the schema shape, the two `class`
-/// classes, and the all-categorical feature domains.
+/// Assert the Mushroom dataset invariants: the schema shape, the 2 `class` classes, and the
+/// all-categorical feature domains.
 fn assert_mushroom_semantics(table: &Table) {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_mushroom_schema(table);
 
-    // Every feature column is a string, reached individually by name (mushroom
-    // has no numeric feature, so there is no numeric_matrix for the features).
+    // Each feature is a text column that the test reads by name.
     let feature_columns: Vec<&Array1<String>> = Mushroom::FEATURE_NAMES
         .iter()
         .map(|name| table.column(name).unwrap().as_string().unwrap())
@@ -111,8 +114,8 @@ fn assert_mushroom_semantics(table: &Table) {
         "Mushroom should have exactly the two classes `e` (edible) and `p` (poisonous)"
     );
 
-    // Every feature value is either a single-letter code or the empty string (for
-    // the missing `stalk-root` token), and the raw `?` token never survives.
+    // Each feature value is a letter or an empty string. The loader replaces `?` with an empty
+    // string.
     for (name, column) in Mushroom::FEATURE_NAMES.iter().zip(feature_columns.iter()) {
         for (row, v) in column.iter().enumerate() {
             assert!(
@@ -126,10 +129,10 @@ fn assert_mushroom_semantics(table: &Table) {
         }
     }
 
-    // `bruises` is one of the two recorded codes.
+    // `bruises` is one of the 2 recorded codes.
     let bruises = table.column("bruises").unwrap().as_string().unwrap();
     let valid_bruises: HashSet<&str> = ["t", "f"].into_iter().collect();
-    // `gill-size` is one of its two recorded codes.
+    // `gill-size` is one of its 2 recorded codes.
     let gill_size = table.column("gill-size").unwrap().as_string().unwrap();
     let valid_gill_size: HashSet<&str> = ["b", "n"].into_iter().collect();
     for row in 0..N_SAMPLES {
@@ -147,8 +150,7 @@ fn assert_mushroom_semantics(table: &Table) {
         );
     }
 
-    // The loader maps the missing `?` token (only in `stalk-root`) to empty
-    // strings, so at least one empty value must be present there.
+    // The loader replaces `?` with an empty string. Only `stalk-root` contains missing values.
     let stalk_root = table.column("stalk-root").unwrap().as_string().unwrap();
     let has_empty_stalk_root = stalk_root.iter().any(|value| value.is_empty());
     assert!(
@@ -161,7 +163,7 @@ fn assert_mushroom_semantics(table: &Table) {
 // Verifies that the Mushroom dataset loads with the correct column layout, label
 // values, and categorical feature domains.
 fn test_load_mushroom() {
-    let download_dir = "./test_load_mushroom"; // the loader creates this directory if it is missing
+    let download_dir = "./test_load_mushroom"; // The loader creates the directory if necessary.
 
     let dataset = Mushroom::new(download_dir);
     assert_mushroom_semantics(dataset.data().unwrap());
@@ -247,12 +249,12 @@ fn test_mushroom_into_data() {
 
     let dataset = Mushroom::new(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // `into_data()` consumes `dataset`. The table is now fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), COLUMN_NAMES.len());
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::String(values)) = table.column_mut("cap-shape").map(|c| c.data_mut()) {
         values[0] = "z".to_string();
     }
@@ -265,15 +267,15 @@ fn test_mushroom_into_data() {
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_mushroom_get_data() {
     let download_dir = "./test_mushroom_get_data";
 
     let dataset = Mushroom::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
-    // After loading, get_data() returns the cached reference.
+    // After a load, `get_data` returns a reference to the cached table.
     dataset.data().unwrap();
     let table = dataset.get_data().unwrap();
     assert_eq!(table.n_samples(), N_SAMPLES);

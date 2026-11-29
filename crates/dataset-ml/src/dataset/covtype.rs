@@ -1,10 +1,8 @@
 //! Forest Cover Type dataset.
 //!
-//! The Forest CoverType dataset supports multi-class classification. It matches
-//! the dataset that scikit-learn exposes through `fetch_covtype`. Each of the
-//! 581,012 samples describes a 30×30 meter cell of wilderness in the Roosevelt
-//! National Forest of northern Colorado. The task is to predict the forest cover
-//! type of the cell, one of seven classes, from 54 cartographic features.
+//! Each sample describes a 30 x 30 meter cell in the Roosevelt National Forest.
+//! The task is to predict the forest cover type from 54 map features.
+//! There are 7 cover types.
 //!
 //! **Columns (55):**
 //!
@@ -20,16 +18,16 @@
 //! | `Hillshade_Noon`                            | `Numeric` | hillshade index at noon, in `0..=255`                                  |
 //! | `Hillshade_3pm`                             | `Numeric` | hillshade index at 3pm, in `0..=255`                                   |
 //! | `Horizontal_Distance_To_Fire_Points`        | `Numeric` | horizontal distance to the nearest wildfire ignition point             |
-//! | `Wilderness_Area_0` to `Wilderness_Area_3`  | `Numeric` | one-hot block of 4 columns for the wilderness area, exactly one column holds `1.0` |
-//! | `Soil_Type_0` to `Soil_Type_39`             | `Numeric` | one-hot block of 40 columns for the soil type, exactly one column holds `1.0` |
+//! | `Wilderness_Area_0` to `Wilderness_Area_3`  | `Numeric` | one-hot block of 4 columns for the wilderness area, exactly 1 column holds `1.0` |
+//! | `Soil_Type_0` to `Soil_Type_39`             | `Numeric` | one-hot block of 40 columns for the soil type, exactly 1 column holds `1.0` |
 //! | `Cover_Type`                                | `Integer` | the forest cover type, one of `1`-`7`                                  |
 //!
 //! The source designates the 54 cartographic columns as the inputs
 //! ([`Covtype::FEATURE_NAMES`](crate::Covtype::FEATURE_NAMES)) and `Cover_Type` as the label
 //! ([`Covtype::TARGET`](crate::Covtype::TARGET)).
 //!
-//! The 54 feature columns encode 12 logical attributes. Ten of them are
-//! quantitative, and two of them are categorical. The source ships the two
+//! The 54 feature columns encode 12 logical attributes. 10 of them are
+//! quantitative, and 2 of them are categorical. The source ships the 2
 //! categorical attributes **one-hot expanded**, so each one-hot block sums to
 //! `1` per row.
 //!
@@ -47,8 +45,7 @@
 //! **Samples:** 581,012 total
 //! **Application:** Multi-class classification / forest cover type prediction
 //!
-//! **Source:** UCI Machine Learning Repository, via the gzip-compressed
-//! `covtype.data.gz` mirror that scikit-learn's `fetch_covtype` downloads.
+//! **Source:** UCI Machine Learning Repository.
 //! <https://archive.ics.uci.edu/dataset/31/covertype>
 
 use crate::DOWNLOAD_RETRIES;
@@ -61,9 +58,7 @@ use std::fs::File;
 
 /// The URL for the Forest Cover Type dataset.
 ///
-/// This is the gzip-compressed `covtype.data.gz` mirror that scikit-learn's
-/// `fetch_covtype` uses. The URL has no filename segment, so the code saves the
-/// download under an explicit name ([`COVTYPE_GZ_FILENAME`]).
+/// The URL does not include a filename. The loader names the file `covtype.data.gz`.
 ///
 /// # Citation
 ///
@@ -77,7 +72,7 @@ const COVTYPE_GZ_FILENAME: &str = "covtype.data.gz";
 /// The name of the final cached (decompressed) Cover Type dataset file.
 const COVTYPE_FILENAME: &str = "covtype.csv";
 
-/// The SHA256 hash of the **decompressed** Cover Type dataset file (`covtype.csv`).
+/// The SHA-256 hash of the **decompressed** Cover Type dataset file (`covtype.csv`).
 ///
 /// This hash covers the uncompressed comma-separated data, not the downloaded
 /// `covtype.data.gz`, because the cached file is the decompressed one.
@@ -98,76 +93,74 @@ const N_CLASSES: usize = 7;
 /// The expected number of samples, used only to pre-allocate the parse buffers.
 const N_SAMPLES: usize = 581_012;
 
-/// A struct that represents the Forest Cover Type dataset with lazy loading.
+/// Loader for the Forest Cover Type dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::covtype)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// The Forest CoverType dataset contains 581,012 cartographic samples, each
-/// describing a 30×30 meter cell of the Roosevelt National Forest in northern
-/// Colorado. The 54 features combine 10 quantitative measurements (elevation,
-/// slope, distances to hydrology, roadways, and fire points, and hillshade
-/// indices) with two one-hot blocks. The one-hot blocks are 4 `Wilderness_Area`
-/// columns and 40 `Soil_Type` columns. The target is the forest cover type
-/// (`1`-`7`).
+/// The dataset has 581,012 samples from the Roosevelt National Forest in northern Colorado. Each
+/// sample describes a cell of 30 x 30 meters. The 54 features include 10 numeric measurements and
+/// 2 groups of one-hot columns. The measurements cover elevation, slope, distances to water,
+/// roads, and fire points, and hillshade. The groups contain 4 `Wilderness_Area` columns and 40
+/// `Soil_Type` columns. The target is the forest cover type (`1` through `7`).
 ///
-/// This is the same data that scikit-learn exposes through `fetch_covtype`.
+/// ## Columns
 ///
-/// # Columns
+/// | Name                                       | Type      | Description                                                           |
+/// | ------------------------------------------ | --------- | --------------------------------------------------------------------- |
+/// | `Elevation`                                | `Numeric` | elevation in meters                                                   |
+/// | `Aspect`                                   | `Numeric` | aspect in azimuth degrees                                             |
+/// | `Slope`                                    | `Numeric` | slope in degrees                                                      |
+/// | `Horizontal_Distance_To_Hydrology`         | `Numeric` | horizontal distance to the nearest surface water                      |
+/// | `Vertical_Distance_To_Hydrology`           | `Numeric` | vertical distance to the nearest surface water, which can be negative |
+/// | `Horizontal_Distance_To_Roadways`          | `Numeric` | horizontal distance to the nearest roadway                            |
+/// | `Hillshade_9am`                            | `Numeric` | hillshade index at 9 a.m., from `0` to `255`                          |
+/// | `Hillshade_Noon`                           | `Numeric` | hillshade index at noon, in `0..=255`                                 |
+/// | `Hillshade_3pm`                            | `Numeric` | hillshade index at 3 p.m., from `0` to `255`                          |
+/// | `Horizontal_Distance_To_Fire_Points`       | `Numeric` | horizontal distance to the nearest wildfire ignition point            |
+/// | `Wilderness_Area_0` to `Wilderness_Area_3` | `Numeric` | 4 indicator columns for the wilderness area                           |
+/// | `Soil_Type_0` to `Soil_Type_39`            | `Numeric` | 40 indicator columns for the soil type                                |
+/// | `Cover_Type`                               | `Integer` | forest cover type code from `1` to `7`                                |
 ///
-/// | Name                                        | Type      | Description                                                            |
-/// |---------------------------------------------|-----------|------------------------------------------------------------------------|
-/// | `Elevation`                                 | `Numeric` | elevation in meters                                                    |
-/// | `Aspect`                                    | `Numeric` | aspect in azimuth degrees                                              |
-/// | `Slope`                                     | `Numeric` | slope in degrees                                                       |
-/// | `Horizontal_Distance_To_Hydrology`          | `Numeric` | horizontal distance to the nearest surface water                       |
-/// | `Vertical_Distance_To_Hydrology`            | `Numeric` | vertical distance to the nearest surface water, which can be negative  |
-/// | `Horizontal_Distance_To_Roadways`           | `Numeric` | horizontal distance to the nearest roadway                             |
-/// | `Hillshade_9am`                             | `Numeric` | hillshade index at 9am, in `0..=255`                                   |
-/// | `Hillshade_Noon`                            | `Numeric` | hillshade index at noon, in `0..=255`                                  |
-/// | `Hillshade_3pm`                             | `Numeric` | hillshade index at 3pm, in `0..=255`                                   |
-/// | `Horizontal_Distance_To_Fire_Points`        | `Numeric` | horizontal distance to the nearest wildfire ignition point             |
-/// | `Wilderness_Area_0` to `Wilderness_Area_3`  | `Numeric` | one-hot block of 4 columns for the wilderness area, exactly one column holds `1.0` |
-/// | `Soil_Type_0` to `Soil_Type_39`             | `Numeric` | one-hot block of 40 columns for the soil type, exactly one column holds `1.0` |
-/// | `Cover_Type`                                | `Integer` | the forest cover type, one of `1`-`7`                                  |
+/// [`Self::FEATURE_NAMES`] lists the 54 inputs. [`Self::TARGET`] names the forest cover type.
 ///
-/// The source designates the 54 cartographic columns as the inputs
-/// ([`Covtype::FEATURE_NAMES`]) and `Cover_Type` as the label
-/// ([`Covtype::TARGET`]).
+/// ## Features
 ///
-/// The 54 feature columns are **not** 54 independent variables. They encode 12
-/// logical attributes: 10 numeric and 2 categorical. The source ships the two
-/// categorical attributes **one-hot expanded** into binary indicator columns.
-/// The 4 `Wilderness_Area` columns jointly answer "which of 4 wilderness
-/// areas". The 40 `Soil_Type` columns jointly answer "which of 40 soil types".
-/// In each block, `1.0` marks the active category and `0.0` marks every other
-/// column of the block. Each block sums to `1`.
+/// The 54 feature columns encode 12 attributes. 10 are numeric measurements, and 2 are
+/// categorical attributes. The wilderness and soil groups each use 1 indicator column per
+/// category. In each row, `1.0` marks the active category, and `0.0` marks the other categories.
+/// Each group sums to `1.0`.
 ///
-/// The `Cover_Type` codes run from `1` to `7`. [`Covtype::CLASS_NAMES`] names
-/// each class: `1` = Spruce/Fir, `2` = Lodgepole Pine, `3` = Ponderosa Pine,
-/// `4` = Cottonwood/Willow, `5` = Aspen, `6` = Douglas-fir, `7` = Krummholz.
+/// ## Target
 ///
-/// See more information at
-/// <https://archive.ics.uci.edu/dataset/31/covertype>
+/// The target code ranges from `1` to `7`. [`Self::CLASS_NAMES`] lists the classes in code order.
 ///
-/// # Citation
+/// | Code | Forest cover type |
+/// | ---- | ----------------- |
+/// | 1    | Spruce/Fir        |
+/// | 2    | Lodgepole Pine    |
+/// | 3    | Ponderosa Pine    |
+/// | 4    | Cottonwood/Willow |
+/// | 5    | Aspen             |
+/// | 6    | Douglas-fir       |
+/// | 7    | Krummholz         |
 ///
-/// J. A. Blackard and D. J. Dean. "Covertype," UCI Machine Learning Repository,
-/// \[Online\]. Available: <https://doi.org/10.24432/C50K5N>
+/// See the [source dataset](https://archive.ics.uci.edu/dataset/31/covertype).
 ///
-/// # Thread Safety
+/// ## Citation
 ///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
+/// Blackard, J. A., and Dean, D. J. Covertype. UCI Machine Learning Repository.
+/// <https://doi.org/10.24432/C50K5N>
 ///
-/// # Example
+/// # Examples
+///
 /// ```no_run
 /// use dataset_ml::Covtype;
 ///
-/// let download_dir = "./covtype"; // the loader creates the directory if it does not exist
+/// let download_dir = "./covtype"; // The loader creates the directory if necessary.
 ///
 /// let mut dataset = Covtype::new(download_dir);
 /// let table = dataset.data().unwrap();
@@ -175,19 +168,15 @@ const N_SAMPLES: usize = 581_012;
 /// assert_eq!(table.n_samples(), 581012);
 /// assert_eq!(table.n_columns(), 55);
 ///
-/// // Ask for the feature matrix when you want it.
 /// let features = table.numeric_matrix(&Covtype::FEATURE_NAMES).unwrap();
 /// assert_eq!(features.shape(), &[581012, 54]);
 ///
-/// // Reach one column by name, whatever its position.
 /// let elevation = table.column("Elevation").unwrap().as_numeric().unwrap();
 /// assert_eq!(elevation.len(), 581012);
 ///
 /// let cover_type = table.column(Covtype::TARGET).unwrap().as_integer().unwrap();
 /// assert_eq!(cover_type.len(), 581012);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("Elevation") {
 ///         if let dataset_ml::ColumnData::Numeric(values) = column.data_mut() {
@@ -197,18 +186,15 @@ const N_SAMPLES: usize = 581_012;
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable. The next access reloads the data from the cached file.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 581012);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 581012);
 /// ```
 #[derive(Debug)]
 pub struct Covtype {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -284,7 +270,8 @@ impl Covtype {
     /// `CLASS_NAMES[2]`, which is `"Ponderosa Pine"`. Subtract `1` from the code
     /// to index this array. The order is the one the source defines.
     ///
-    /// # Example
+    /// # Examples
+    ///
     /// ```
     /// use dataset_ml::Covtype;
     ///
@@ -302,9 +289,6 @@ impl Covtype {
     ];
 
     /// Create a new Covtype instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -357,7 +341,7 @@ impl Covtype {
         for (idx, result) in rdr.records().enumerate() {
             let record =
                 result.map_err(|e| DatasetError::csv_read_error(COVTYPE_DATASET_NAME, e))?;
-            let line_num = idx + 1; // headerless file, lines are 1-indexed
+            let line_num = idx + 1; // Count records from 1.
 
             if record.len() != N_COLUMNS {
                 return Err(DatasetError::invalid_column_count(
@@ -410,75 +394,64 @@ impl Covtype {
         Table::new(COVTYPE_DATASET_NAME, columns)
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 581,012 samples and 55
-    ///   columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File decompression or I/O operations fail
-    /// - Data format is invalid (wrong number of columns, unparseable values, or invalid labels)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if decompression fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`Covtype::data`], which loads the dataset on the first call, this
-    /// method never runs the loader. If the data has not loaded yet, this method
-    /// returns `None` instead of downloading and parsing it. Use this method only
-    /// when you want data that is already cached. This avoids the download and
-    /// parse cost if the dataset is not cached yet.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes persist, so later calls to [`Covtype::data`] or
-    /// [`Covtype::get_data`] see them.
-    ///
-    /// Like [`Covtype::get_data`], this method does **not** trigger loading. It
-    /// returns `None` if the dataset has not loaded yet. If you need the data to
-    /// be present, call a loading accessor first, for example [`Covtype::data`].
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This method **consumes** `self`, so you cannot use the instance afterward.
-    /// If you want owned data but need to keep using the instance, use
-    /// [`Covtype::take_data`] instead. That method takes `&mut self` and leaves
-    /// the instance reusable.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 581,012 samples and 55 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, parsing, or
-    /// invalid labels).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if decompression fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -487,22 +460,24 @@ impl Covtype {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call,
-    /// for example [`Covtype::data`], loads the dataset again.
-    ///
-    /// If you are done with the instance, use [`Covtype::into_data`] instead.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 581,012 samples and 55 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, parsing, or
-    /// invalid labels).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if decompression fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

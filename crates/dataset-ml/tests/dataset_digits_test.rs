@@ -1,5 +1,11 @@
+//! Integration tests for the Digits dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -10,7 +16,7 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// SHA256 of the cached Digits dataset file (`optdigits.tes`).
+/// SHA-256 of the cached Digits dataset file (`optdigits.tes`).
 const DIGITS_SHA256: &str = "6ebb3d2fee246a4e99363262ddf8a00a3c41bee6014c373ed9d9216ba7f651b8";
 
 /// The Digits dataset has this many samples.
@@ -28,8 +34,7 @@ fn column_names() -> Vec<String> {
     names
 }
 
-/// Assert the column layout the documentation claims: the names, the named
-/// constants, and the column types.
+/// Check the column names, types, and loader constants.
 fn assert_digits_schema(table: &Table) {
     assert_eq!(table.n_columns(), N_PIXELS + 1);
     assert_eq!(table.names().collect::<Vec<_>>(), column_names());
@@ -99,7 +104,7 @@ fn assert_digits_semantics(table: &Table) {
 // Verifies that the Digits dataset loads with the correct column layout and
 // label domain.
 fn test_load_digits() {
-    let download_dir = "./test_load_digits"; // the loader creates this directory if it is missing
+    let download_dir = "./test_load_digits"; // The loader creates the directory if necessary.
 
     let dataset = Digits::new(download_dir);
     assert_digits_semantics(dataset.data().unwrap());
@@ -198,7 +203,7 @@ fn test_digits_into_data() {
         "Digits should have exactly 10 unique classes"
     );
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Numeric(values)) = table.column_mut("pixel_0_0").map(|c| c.data_mut()) {
         values[0] = 5.0;
     }
@@ -221,8 +226,7 @@ fn test_digits_take_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), N_PIXELS + 1);
 
-    // take_data() resets the instance to unloaded, but it stays usable. The next
-    // access reloads it from the cached file and yields the same table.
+    // `take_data` clears the in-memory table. The next load reads the cached file.
     let reloaded = dataset.data().unwrap();
     assert_eq!(reloaded.n_samples(), N_SAMPLES);
     assert_eq!(reloaded.n_columns(), N_PIXELS + 1);
@@ -231,15 +235,15 @@ fn test_digits_take_data() {
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_digits_get_data() {
     let download_dir = "./test_digits_get_data";
 
     let dataset = Digits::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
-    // After loading, get_data() returns the cached table.
+    // After a load, `get_data` returns a reference to the cached table.
     dataset.data().unwrap();
     let table = dataset.get_data().unwrap();
     assert_eq!(table.n_samples(), N_SAMPLES);
@@ -254,7 +258,7 @@ fn test_digits_get_data_mut() {
     let download_dir = "./test_digits_get_data_mut";
 
     let mut dataset = Digits::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
     // get_data_mut() mutates the cached table in place. It needs no clone or reload.
@@ -266,7 +270,7 @@ fn test_digits_get_data_mut() {
         values[0] = 9.0;
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(
         table.column("pixel_0_0").unwrap().as_numeric().unwrap()[0],

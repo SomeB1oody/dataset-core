@@ -1,8 +1,8 @@
 //! Cornell Movie Review Polarity dataset (polarity dataset v2.0).
 //!
-//! Pang and Lee's sentiment-polarity benchmark holds 2,000 full movie reviews
-//! from IMDb, split evenly into 1,000 `positive` and 1,000 `negative` reviews.
-//! Each sample is one whole review document, already tokenized and lowercased.
+//! Pang and Lee collected 2,000 IMDb movie reviews.
+//! The dataset has 1,000 positive and 1,000 negative reviews.
+//! Each sample is 1 whole review document, already tokenized and lowercased.
 //! Vectorize the text yourself (bag-of-words, TF-IDF, embeddings, and so on)
 //! before you use it as model input.
 //!
@@ -10,7 +10,7 @@
 //!
 //! | Name    | Type     | Description                                     |
 //! |---------|----------|-------------------------------------------------|
-//! | `text`  | `String` | one tokenized review, newlines included         |
+//! | `text`  | `String` | 1 tokenized review, newlines included         |
 //! | `label` | `String` | `positive` (`pos` folder) or `negative` (`neg`) |
 //!
 //! The source designates the review text as the input
@@ -37,11 +37,10 @@ use std::path::Path;
 const MOVIE_REVIEW_POLARITY_DATA_URL: &str =
     "http://www.cs.cornell.edu/people/pabo/movie-review-data/review_polarity.tar.gz";
 
-/// The name of the cached archive. The code caches the `.tar.gz` file as-is, uses
-/// its SHA-256 as the integrity check, and re-extracts it in memory on load.
+/// Name of the compressed archive in the cache. The loader checks its SHA-256 hash.
 const MOVIE_REVIEW_POLARITY_ARCHIVE_FILENAME: &str = "review_polarity.tar.gz";
 
-/// The SHA256 hash of the cached `review_polarity.tar.gz` archive.
+/// The SHA-256 hash of the cached `review_polarity.tar.gz` archive.
 const MOVIE_REVIEW_POLARITY_SHA256: &str =
     "fc0dccc2671af5db3c5d8f81f77a1ebfec953ecdd422334062df61ede36b2179";
 
@@ -58,58 +57,44 @@ const N_SAMPLES: usize = 2_000;
 /// (lexicographic) order the loader walks them.
 const CLASS_DIRS: [(&str, &str); 2] = [("neg", "negative"), ("pos", "positive")];
 
-/// A struct that represents the Movie Review Polarity dataset with lazy loading.
+/// Loader for the Movie Review Polarity dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::movie_review_polarity)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// The polarity dataset v2.0 (Pang and Lee, 2004) collects 2,000 movie reviews
-/// pulled from the IMDb archive, for document-level sentiment classification.
-/// Of these, 1,000 have an overall positive rating and 1,000 have an overall
-/// negative rating. The dataset provides the reviews pre-tokenized and
-/// lowercased (the `txt_sentoken` form, one sentence per line). It is one of
-/// the most widely cited sentiment benchmarks.
+/// Version 2.0 of the polarity dataset (Pang and Lee, 2004) contains 2,000 movie reviews from
+/// IMDb. The task is to classify sentiment for each full review. The dataset has 1,000 positive
+/// reviews and 1,000 negative reviews. In the `txt_sentoken` source, the reviews use lowercase
+/// tokens and contain 1 sentence per line.
 ///
-/// # Columns
+/// ## Columns
 ///
-/// | Name    | Type     | Description                                     |
-/// |---------|----------|-------------------------------------------------|
-/// | `text`  | `String` | one tokenized review, newlines included         |
+/// | Name | Type | Description |
+/// |------|------|-------------|
+/// | `text` | `String` | 1 tokenized review, newlines included |
 /// | `label` | `String` | `positive` (`pos` folder) or `negative` (`neg`) |
 ///
-/// The source designates the review text as the input
-/// ([`MovieReviewPolarity::FEATURE_NAMES`]) and the sentiment as the label
-/// ([`MovieReviewPolarity::TARGET`]).
+/// [`MovieReviewPolarity::FEATURE_NAMES`] names the review text. [`MovieReviewPolarity::TARGET`]
+/// names the sentiment label.
+/// Use a text vectorizer before you pass a review to a model.
+/// The loader reads the neg folder first, then the pos folder. Within each folder, it sorts files
+/// by name.
+/// The dataset has no missing values.
 ///
-/// Missing values: none.
+/// ## Citation
 ///
-/// The `text` column holds whole documents, not numbers. Vectorize the reviews
-/// yourself (bag-of-words, TF-IDF, embeddings, and so on) before you use them as
-/// model input. The loader walks the `neg` folder first, then the `pos` folder,
-/// and takes the files of each folder in lexicographic order. The sample order
-/// is therefore stable.
+/// B. Pang and L. Lee (2004). "A Sentimental Education: Sentiment Analysis Using Subjectivity
+/// Summarization Based on Minimum Cuts." ACL.
+/// Polarity dataset version 2.0. <http://www.cs.cornell.edu/people/pabo/movie-review-data/>.
 ///
-/// See more information at <http://www.cs.cornell.edu/people/pabo/movie-review-data/>.
+/// # Examples
 ///
-/// # Citation
-///
-/// Pang, B. & Lee, L. (2004). "A Sentimental Education: Sentiment Analysis Using
-/// Subjectivity Summarization Based on Minimum Cuts," ACL. Polarity dataset v2.0,
-/// <http://www.cs.cornell.edu/people/pabo/movie-review-data/>.
-///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::MovieReviewPolarity;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./movie_review_polarity";
 ///
 /// let mut dataset = MovieReviewPolarity::new(download_dir);
@@ -118,14 +103,11 @@ const CLASS_DIRS: [(&str, &str); 2] = [("neg", "negative"), ("pos", "positive")]
 /// assert_eq!(table.n_samples(), 2000);
 /// assert_eq!(table.n_columns(), 2);
 ///
-/// // Reach one column by name.
 /// let texts = table.column(MovieReviewPolarity::FEATURE_NAMES[0]).unwrap().as_string().unwrap();
 /// assert_eq!(texts.len(), 2000);
 /// let labels = table.column(MovieReviewPolarity::TARGET).unwrap().as_string().unwrap();
 /// assert_eq!(labels[0], "negative");
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("text") {
 ///         if let dataset_ml::ColumnData::String(values) = column.data_mut() {
@@ -135,18 +117,15 @@ const CLASS_DIRS: [(&str, &str); 2] = [("neg", "negative"), ("pos", "positive")]
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 2000);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 2000);
 /// ```
 #[derive(Debug)]
 pub struct MovieReviewPolarity {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -158,9 +137,6 @@ impl MovieReviewPolarity {
     pub const TARGET: &'static str = "label";
 
     /// Create a new MovieReviewPolarity instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -212,8 +188,7 @@ impl MovieReviewPolarity {
             let class_path = data_root.join(folder);
             for file_name in sorted_file_names(&class_path)? {
                 let bytes = fs::read(class_path.join(&file_name))?;
-                // The code decodes each byte as Latin-1 (byte -> Unicode scalar), like
-                // scikit-learn's text loaders. This preserves non-UTF-8 bytes losslessly.
+                // Decode each byte as Latin-1 to retain non-UTF-8 bytes.
                 let text: String = bytes.iter().map(|&b| b as char).collect();
                 texts.push(text);
                 labels.push(label.to_string());
@@ -232,68 +207,64 @@ impl MovieReviewPolarity {
         )
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 2,000 samples and 2 columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File extraction or I/O operations fail
-    /// - The archive holds no review
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`MovieReviewPolarity::data`], this method never runs the loader.
-    /// If the data has not loaded yet, it returns `None` instead of downloading
-    /// and parsing it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`MovieReviewPolarity::data`] or
-    /// [`MovieReviewPolarity::get_data`] see them.
-    ///
-    /// Like [`MovieReviewPolarity::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`MovieReviewPolarity::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 2,000 samples and 2 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, archive extraction,
-    /// I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -302,20 +273,24 @@ impl MovieReviewPolarity {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 2,000 samples and 2 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, archive extraction,
-    /// I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

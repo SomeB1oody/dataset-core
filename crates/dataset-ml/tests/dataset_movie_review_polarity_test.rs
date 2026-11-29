@@ -1,5 +1,11 @@
+//! Integration tests for the Movie Review Polarity dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -9,18 +15,17 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// SHA256 of the cached Movie Review Polarity archive (`review_polarity.tar.gz`).
+/// SHA-256 of the cached Movie Review Polarity archive (`review_polarity.tar.gz`).
 const MOVIE_REVIEW_POLARITY_SHA256: &str =
     "fc0dccc2671af5db3c5d8f81f77a1ebfec953ecdd422334062df61ede36b2179";
 
 /// The Movie Review Polarity dataset has this many samples.
 const N_SAMPLES: usize = 2_000;
 
-/// The two column names, in source order.
+/// The 2 column names, in source order.
 const COLUMN_NAMES: [&str; 2] = ["text", "label"];
 
-/// Assert the column layout the documentation states: two columns, one text
-/// feature and one string target.
+/// Check the column layout for 2 columns, 1 text feature and 1 string target.
 fn assert_movie_review_polarity_schema(table: &Table) {
     // Every name in the loader's constants reaches a real column.
     for name in MovieReviewPolarity::FEATURE_NAMES {
@@ -51,10 +56,8 @@ fn assert_movie_review_polarity_schema(table: &Table) {
     assert!(matches!(label.data(), ColumnData::String(_)));
 }
 
-/// Checks the Movie Review Polarity invariants: the column layout, the sample
-/// count, the two label classes with their exact balanced counts, and non-empty
-/// reviews. It also checks the pinned first document, which the deterministic
-/// neg-then-pos lexicographic walk fixes.
+/// Check the column layout, sample count, and counts of the 2 labels. Each review must contain
+/// text.
 fn assert_movie_review_polarity_semantics(table: &Table) {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_movie_review_polarity_schema(table);
@@ -102,7 +105,7 @@ fn assert_movie_review_polarity_semantics(table: &Table) {
 // Verifies that the Movie Review Polarity dataset loads with the correct column
 // layout, sample count, label classes, and non-empty reviews.
 fn test_load_movie_review_polarity() {
-    let download_dir = "./test_load_movie_review_polarity"; // the loader creates the directory if it does not exist
+    let download_dir = "./test_load_movie_review_polarity"; // The loader creates the directory if necessary.
 
     let dataset = MovieReviewPolarity::new(download_dir);
     assert_movie_review_polarity_semantics(dataset.data().unwrap());
@@ -134,7 +137,7 @@ fn test_movie_review_polarity_no_need_download() {
 }
 
 #[test]
-// Verifies that the loader detects a corrupt or fake archive and overwrites it with the real one.
+// Verifies that the loader replaces a corrupt cached archive.
 fn test_movie_review_polarity_overwrite() {
     let download_dir = "./test_movie_review_polarity_overwrite";
     let download_dir_path = Path::new(download_dir);
@@ -166,12 +169,12 @@ fn test_movie_review_polarity_into_data() {
 
     let dataset = MovieReviewPolarity::new(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // into_data() consumes `dataset`. The returned table is fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_movie_review_polarity_schema(&table);
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::String(values)) = table.column_mut("text").map(|c| c.data_mut()) {
         values[0] = "cleaned text".to_string();
     }
@@ -192,23 +195,22 @@ fn test_movie_review_polarity_take_data() {
     let table = dataset.take_data().unwrap();
     assert_eq!(table.n_samples(), N_SAMPLES);
 
-    // take_data() resets the instance to unloaded, but it stays usable. The next
-    // access reloads it (from the cached archive) and yields the same shape.
+    // `take_data` clears the in-memory table. The next load uses the cached archive.
     assert_eq!(dataset.data().unwrap().n_samples(), N_SAMPLES);
 
     remove_dir_all(download_dir).unwrap();
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_movie_review_polarity_get_data() {
     let download_dir = "./test_movie_review_polarity_get_data";
 
     let dataset = MovieReviewPolarity::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
-    // After loading, get_data() returns the cached reference.
+    // After a load, `get_data` returns a reference to the cached table.
     dataset.data().unwrap();
     assert_eq!(dataset.get_data().unwrap().n_samples(), N_SAMPLES);
 
@@ -221,10 +223,10 @@ fn test_movie_review_polarity_get_data_mut() {
     let download_dir = "./test_movie_review_polarity_get_data_mut";
 
     let mut dataset = MovieReviewPolarity::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
-    // The mutation happens in place. It needs no clone and no reload.
+    // The caller edits the cached table in place.
     dataset.data().unwrap();
     if let Some(table) = dataset.get_data_mut()
         && let Some(ColumnData::String(values)) = table.column_mut("text").map(|c| c.data_mut())
@@ -232,7 +234,7 @@ fn test_movie_review_polarity_get_data_mut() {
         values[0] = "normalized".to_string();
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(
         table.column("text").unwrap().as_string().unwrap()[0],

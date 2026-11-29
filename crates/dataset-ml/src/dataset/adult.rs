@@ -55,7 +55,7 @@ const ADULT_DATA_URL: &str =
 /// The name of the cached Adult dataset file.
 const ADULT_FILENAME: &str = "adult.csv";
 
-/// The SHA256 hash of the cached Adult dataset file (`adult.data`'s bytes).
+/// The SHA-256 hash of the cached Adult dataset file (`adult.data`'s bytes).
 const ADULT_SHA256: &str = "5b00264637dbfec36bdeaab5676b0b309ff9eb788d63554ca0a249491c86603d";
 
 /// The name of the dataset.
@@ -104,66 +104,62 @@ const NUMERIC_COLUMNS: [(usize, &str); N_NUMERIC_FEATURES] = [
 /// The token marking a missing categorical value in the source.
 const MISSING_TOKEN: &str = "?";
 
-/// A struct that represents the Adult / Census Income dataset with lazy
-/// loading.
+/// Loader for the Adult / Census Income dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the
-/// first load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::adult)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// Barry Becker extracted the Adult dataset (also called "Census Income") from
-/// the 1994 US Census database. The prediction task is to determine whether a
-/// person earns over $50,000 a year from 14 demographic and employment attributes.
-/// It is a standard benchmark for mixed categorical/numeric classification.
+/// Barry Becker extracted the Adult dataset, also called Census Income, from the 1994 United
+/// States Census database. The task is to predict whether a person earns more than $50,000 per
+/// year. The 14 demographic and employment attributes include categorical and numeric features.
 ///
-/// # Columns
+/// ## Columns
 ///
-/// | Name             | Type      | Description                  |
-/// |------------------|-----------|-------------------------------|
-/// | `age`            | `Numeric` | age in years                 |
-/// | `workclass`      | `String`  | employer type                |
-/// | `fnlwgt`         | `Numeric` | census sampling weight       |
-/// | `education`      | `String`  | highest education level      |
-/// | `education-num`  | `Numeric` | education level as a number  |
-/// | `marital-status` | `String`  | marital status               |
-/// | `occupation`     | `String`  | occupation                   |
-/// | `relationship`   | `String`  | role in the household         |
-/// | `race`           | `String`  | race                         |
-/// | `sex`            | `String`  | `Male` or `Female`            |
-/// | `capital-gain`   | `Numeric` | capital gain in USD          |
-/// | `capital-loss`   | `Numeric` | capital loss in USD          |
-/// | `hours-per-week` | `Numeric` | worked hours per week        |
-/// | `native-country` | `String`  | country of origin             |
-/// | `income`         | `String`  | `<=50K` or `>50K`             |
+/// | Name             | Type      | Description                 |
+/// | ---------------- | --------- | --------------------------- |
+/// | `age`            | `Numeric` | age in years                |
+/// | `workclass`      | `String`  | employer type               |
+/// | `fnlwgt`         | `Numeric` | census sampling weight      |
+/// | `education`      | `String`  | highest education level     |
+/// | `education-num`  | `Numeric` | education level as a number |
+/// | `marital-status` | `String`  | marital status              |
+/// | `occupation`     | `String`  | occupation                  |
+/// | `relationship`   | `String`  | role in the household       |
+/// | `race`           | `String`  | race                        |
+/// | `sex`            | `String`  | `Male` or `Female`          |
+/// | `capital-gain`   | `Numeric` | capital gain in USD         |
+/// | `capital-loss`   | `Numeric` | capital loss in USD         |
+/// | `hours-per-week` | `Numeric` | working hours per week      |
+/// | `native-country` | `String`  | country of origin           |
+/// | `income`         | `String`  | `<=50K` or `>50K`           |
 ///
-/// The columns keep the source column order. The source designates the 14
-/// attributes as the inputs ([`Adult::FEATURE_NAMES`]) and `income` as the
-/// label ([`Adult::TARGET`]).
+/// The table keeps the source column order. [`Self::FEATURE_NAMES`] lists all 14 inputs.
+/// [`Self::TARGET`] names the income label.
 ///
-/// Missing values:
-/// - The source marks a missing category with `?` in `workclass`, `occupation`,
-///   and `native-country`. The loader stores these values as empty strings.
-/// - The numeric columns have no missing value.
+/// ## Partition
 ///
-/// See more information at <https://archive.ics.uci.edu/dataset/2/adult>.
+/// The loader reads the 32,561 rows in `adult.data`. The source provides a separate `adult.test` file.
 ///
-/// # Citation
+/// ## Missing Values
 ///
-/// Becker, B. & Kohavi, R. (1996). Adult \[Dataset\]. UCI Machine Learning
-/// Repository. <https://doi.org/10.24432/C5XW20>
+/// The source uses `?` for missing categories in `workclass`, `occupation`, and `native-country`.
+/// The loader stores these categories as empty strings. The numeric columns have no missing values.
 ///
-/// # Thread Safety
+/// See the [source dataset](https://archive.ics.uci.edu/dataset/2/adult).
 ///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
+/// ## Citation
 ///
-/// # Example
+/// Becker, B., and Kohavi, R. (1996). Adult.
+/// UCI Machine Learning Repository. <https://doi.org/10.24432/C5XW20>
+///
+/// # Examples
+///
 /// ```no_run
 /// use dataset_ml::Adult;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./adult";
 ///
 /// let mut dataset = Adult::new(download_dir);
@@ -172,8 +168,6 @@ const MISSING_TOKEN: &str = "?";
 /// assert_eq!(table.n_samples(), 32561);
 /// assert_eq!(table.n_columns(), 15);
 ///
-/// // The 14 features mix types, so `numeric_matrix(&Adult::FEATURE_NAMES)`
-/// // fails. Name the six numeric features instead.
 /// let numeric = table
 ///     .numeric_matrix(&[
 ///         "age",
@@ -186,14 +180,11 @@ const MISSING_TOKEN: &str = "?";
 ///     .unwrap();
 /// assert_eq!(numeric.shape(), &[32561, 6]);
 ///
-/// // Reach one column by name.
 /// let age = table.column("age").unwrap().as_numeric().unwrap();
 /// assert_eq!(age.len(), 32561);
 /// let income = table.column(Adult::TARGET).unwrap().as_string().unwrap();
 /// assert_eq!(income.len(), 32561);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("age") {
 ///         if let dataset_ml::ColumnData::Numeric(values) = column.data_mut() {
@@ -203,18 +194,15 @@ const MISSING_TOKEN: &str = "?";
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 32561);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 32561);
 /// ```
 #[derive(Debug)]
 pub struct Adult {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -241,9 +229,6 @@ impl Adult {
     pub const TARGET: &'static str = "income";
 
     /// Create a new Adult instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -298,7 +283,7 @@ impl Adult {
 
         for (idx, result) in rdr.records().enumerate() {
             let record = result.map_err(|e| DatasetError::csv_read_error(ADULT_DATASET_NAME, e))?;
-            let line_num = idx + 1; // headerless file, lines are 1-indexed
+            let line_num = idx + 1; // Count records from 1.
 
             // Skip blank lines (the source file ends with a trailing newline).
             if record.iter().all(|f| f.is_empty()) {
@@ -372,67 +357,62 @@ impl Adult {
         )
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 32,561 samples and 15
-    ///   columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File I/O operations fail
-    /// - Data format is invalid (wrong number of columns, unparseable values)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`Adult::data`], this method never runs the loader. If the data has
-    /// not loaded yet, it returns `None` instead of downloading and parsing it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`Adult::data`] or
-    /// [`Adult::get_data`] see them.
-    ///
-    /// Like [`Adult::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`Adult::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 32,561 samples and 15 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -441,19 +421,23 @@ impl Adult {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 32,561 samples and 15 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

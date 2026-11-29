@@ -5,9 +5,8 @@
 //! bytes follow, with no separator and no padding.
 //!
 //! [`mnist`](super::mnist) and [`fashion_mnist`](super::fashion_mnist) read
-//! their sources through this module. Both ship four gzip-compressed files: an
-//! image file and a label file for each of a training partition and a test
-//! partition. Both hold 28×28 grayscale images and 10 classes.
+//! their sources through this module. Each dataset has a training partition and a test
+//! partition. Each partition has a gzip image file and a gzip label file. Both hold 28 x 28 grayscale images and 10 classes.
 //!
 //! This module is internal to the crate.
 
@@ -18,10 +17,10 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-/// Height of one image, in pixels.
+/// Height of 1 image, in pixels.
 pub(super) const IMAGE_ROWS: usize = 28;
 
-/// Width of one image, in pixels.
+/// Width of 1 image, in pixels.
 pub(super) const IMAGE_COLS: usize = 28;
 
 /// Number of pixels per image, which is the column count of the flattened image
@@ -49,27 +48,27 @@ const IDX_LABELS_HEADER_LEN: usize = 8;
 
 /// The parsed shape of an IDX-sourced image dataset: (images, labels).
 ///
-/// The images hold one row per image, flattened to [`N_PIXELS`] columns. The
-/// labels hold one class code per image.
+/// The images hold 1 row per image, flattened to [`N_PIXELS`] columns. The
+/// labels hold 1 class code per image.
 pub(super) type IdxImageData = (Array2<u8>, Array1<u8>);
 
-/// One partition of an IDX-sourced dataset and the two files that hold it.
+/// One partition of an IDX-sourced dataset and the 2 files that hold it.
 ///
 /// The source ships each partition as an image file and a label file, gzip
-/// compressed and downloaded separately. Every SHA256 hash here is the hash of
+/// compressed and downloaded separately. Every SHA-256 hash here is the hash of
 /// the **decompressed** file, which is what the loader caches.
 pub(super) struct Partition {
     /// URL of the gzip-compressed image file.
     pub images_url: &'static str,
     /// Cache filename of the decompressed image file.
     pub images_filename: &'static str,
-    /// SHA256 hash of the decompressed image file.
+    /// SHA-256 hash of the decompressed image file.
     pub images_sha256: &'static str,
     /// URL of the gzip-compressed label file.
     pub labels_url: &'static str,
     /// Cache filename of the decompressed label file.
     pub labels_filename: &'static str,
-    /// SHA256 hash of the decompressed label file.
+    /// SHA-256 hash of the decompressed label file.
     pub labels_sha256: &'static str,
     /// Number of samples the partition holds.
     pub n_samples: usize,
@@ -106,7 +105,7 @@ fn header_error(dataset_name: &str, field_name: &str, value: u32) -> DatasetErro
 /// - `dataset_name` - The dataset name for error messages.
 /// - `url` - URL of the gzip-compressed source file.
 /// - `filename` - Cache filename of the decompressed file.
-/// - `expected_sha256` - SHA256 hash of the decompressed file.
+/// - `expected_sha256` - SHA-256 hash of the decompressed file.
 ///
 /// # Returns
 ///
@@ -140,11 +139,8 @@ fn acquire_idx_file(
 
 /// Read an IDX image file and append its pixels to `pixels`.
 ///
-/// The function checks the header before it reads any pixel: the magic number
-/// must be [`IDX_IMAGES_MAGIC`], the image count must be `n_samples`, and each
-/// image must be [`IMAGE_ROWS`]×[`IMAGE_COLS`]. It then appends
-/// `n_samples * N_PIXELS` bytes, in the file's own order, so the images stay in
-/// their source order.
+/// Check the magic number, image count, and image dimensions.
+/// Then append `n_samples * N_PIXELS` bytes in the original order.
 ///
 /// # Parameters
 ///
@@ -155,8 +151,8 @@ fn acquire_idx_file(
 ///
 /// # Errors
 ///
-/// Returns `DatasetError` if the file cannot be read, a header field holds an
-/// unexpected value, or the pixel count does not match the header.
+/// Returns `DatasetError` if a file read or a header check fails.
+/// It also returns an error if the pixel count differs from the header.
 fn read_idx_images(
     dataset_name: &str,
     file_path: &Path,
@@ -211,9 +207,8 @@ fn read_idx_images(
 
 /// Read an IDX label file and append its labels to `labels`.
 ///
-/// The function checks the header before it reads any label: the magic number
-/// must be [`IDX_LABELS_MAGIC`] and the label count must be `n_samples`. Every
-/// label must name one of the [`N_CLASSES`] classes.
+/// Check the magic number and label count before reading the labels.
+/// Each label must identify 1 of the [`N_CLASSES`] classes.
 ///
 /// # Parameters
 ///
@@ -224,9 +219,8 @@ fn read_idx_images(
 ///
 /// # Errors
 ///
-/// Returns `DatasetError` if the file cannot be read, a header field holds an
-/// unexpected value, the label count does not match the header, or a label
-/// names no class.
+/// Returns `DatasetError` if a file read or a header check fails.
+/// It also returns an error if the label count or a label is incorrect.
 fn read_idx_labels(
     dataset_name: &str,
     file_path: &Path,
@@ -280,12 +274,10 @@ fn read_idx_labels(
     Ok(())
 }
 
-/// Load the given partitions into one image matrix and one label vector.
+/// Load the selected partitions into an image matrix and a label vector.
 ///
-/// The function reads the partitions in the order the caller lists them and
-/// concatenates the result. A two-partition subset therefore holds the first
-/// partition followed by the second. Each partition downloads and caches its own
-/// two files. A one-partition subset never touches the other partition's files.
+/// This function reads the partitions in the order of `subset`.
+/// It reads and caches the image and label files for each selected partition.
 ///
 /// # Parameters
 ///
@@ -295,8 +287,7 @@ fn read_idx_labels(
 ///
 /// # Returns
 ///
-/// - `Array2<u8>` - Image matrix with shape `(n_samples, 784)`.
-/// - `Array1<u8>` - Label vector with length `n_samples`.
+/// - `IdxImageData` - The image matrix and label vector, in the same sample order.
 ///
 /// # Errors
 ///

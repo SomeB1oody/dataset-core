@@ -1,5 +1,11 @@
+//! Integration tests for the Letter Recognition dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -10,7 +16,7 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// SHA256 of the cached Letter Recognition dataset file (`letter-recognition.data`).
+/// SHA-256 of the cached Letter Recognition dataset file (`letter-recognition.data`).
 const LETTER_RECOGNITION_SHA256: &str =
     "2b89f3602cf768d3c8355267d2f13f2417809e101fc2b5ceee10db19a60de6e2";
 
@@ -26,8 +32,7 @@ const COLUMN_NAMES: [&str; 17] = [
     "xybar", "x2ybr", "xy2br", "x-ege", "xegvy", "y-ege", "yegvx",
 ];
 
-/// Assert the column layout the documentation claims: the names and the column
-/// types.
+/// Check the column names and types.
 fn assert_letter_recognition_schema(table: &Table) {
     assert_eq!(table.n_columns(), N_FEATURES + 1);
     assert_eq!(table.names().collect::<Vec<_>>(), COLUMN_NAMES);
@@ -114,7 +119,7 @@ fn assert_letter_recognition_semantics(table: &Table) {
 
 #[test]
 fn test_load_letter_recognition() {
-    let download_dir = "./test_load_letter_recognition"; // the code creates the directory if it does not exist
+    let download_dir = "./test_load_letter_recognition"; // The loader creates the directory if necessary.
 
     let dataset = LetterRecognition::new(download_dir);
     assert_letter_recognition_semantics(dataset.data().unwrap());
@@ -181,7 +186,7 @@ fn test_letter_recognition_overwrite() {
         fake.write_all(b"fake data").unwrap();
     }
 
-    // this call replaces the fake file with the real dataset
+    // The loader replaces the corrupt cached file with the dataset.
     let dataset = LetterRecognition::new(download_dir);
     assert_eq!(dataset.data().unwrap().n_samples(), N_SAMPLES);
 
@@ -202,7 +207,7 @@ fn test_letter_recognition_into_data() {
 
     let dataset = LetterRecognition::new(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // `into_data` consumes `dataset`. The table is now fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), N_FEATURES + 1);
@@ -222,7 +227,7 @@ fn test_letter_recognition_into_data() {
         "Letter Recognition should have exactly 26 unique classes"
     );
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Numeric(values)) = table.column_mut("x-box").map(|c| c.data_mut()) {
         values[0] = 5.0;
     }
@@ -241,8 +246,7 @@ fn test_letter_recognition_take_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), N_FEATURES + 1);
 
-    // After `take_data`, the instance resets to unloaded, but remains usable. The
-    // next access reloads the data from the cached file and returns the same table.
+    // `take_data` clears the in-memory table. The next load reads the cached file.
     let reloaded = dataset.data().unwrap();
     assert_eq!(reloaded.n_samples(), N_SAMPLES);
     assert_eq!(reloaded.n_columns(), N_FEATURES + 1);
@@ -255,10 +259,10 @@ fn test_letter_recognition_get_data() {
     let download_dir = "./test_letter_recognition_get_data";
 
     let dataset = LetterRecognition::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
-    // After loading, `get_data` returns the cached table.
+    // After a load, `get_data` returns a reference to the cached table.
     dataset.data().unwrap();
     let table = dataset.get_data().unwrap();
     assert_eq!(table.n_samples(), N_SAMPLES);
@@ -272,10 +276,10 @@ fn test_letter_recognition_get_data_mut() {
     let download_dir = "./test_letter_recognition_get_data_mut";
 
     let mut dataset = LetterRecognition::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
-    // The mutation happens in place. It needs no clone and no reload.
+    // The caller edits the cached table in place.
     dataset.data().unwrap();
     if let Some(table) = dataset.get_data_mut()
         && let Some(ColumnData::Numeric(values)) = table.column_mut("x-box").map(|c| c.data_mut())
@@ -283,7 +287,7 @@ fn test_letter_recognition_get_data_mut() {
         values[0] = 9.0;
     }
 
-    // The change persists in the cache. A later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(table.column("x-box").unwrap().as_numeric().unwrap()[0], 9.0);
 

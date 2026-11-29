@@ -1,5 +1,11 @@
+//! Integration tests for the YouTube Spam dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -9,18 +15,17 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// SHA256 of the cached YouTube Spam dataset file (`youtube_spam.csv`).
+/// SHA-256 of the cached YouTube Spam dataset file (`youtube_spam.csv`).
 const YOUTUBE_SPAM_SHA256: &str =
     "f172e32ca7b4ecadb926df0c836dbe6c6485c519a47a5e7d7f719f2b3553906b";
 
 /// The YouTube Spam dataset has this many samples.
 const N_SAMPLES: usize = 1_956;
 
-/// The two column names, in source order.
+/// The 2 column names, in source order.
 const COLUMN_NAMES: [&str; 2] = ["text", "label"];
 
-/// Assert the column layout the documentation states: two columns, one text
-/// feature and one string target.
+/// Check the column layout for 2 columns, 1 text feature and 1 string target.
 fn assert_youtube_spam_schema(table: &Table) {
     // Every name in the loader's constants reaches a real column.
     for name in YoutubeSpam::FEATURE_NAMES {
@@ -51,9 +56,8 @@ fn assert_youtube_spam_schema(table: &Table) {
     assert!(matches!(label.data(), ColumnData::String(_)));
 }
 
-/// Checks the YouTube Spam dataset invariants: the column layout, the sample
-/// count, the two label classes with their exact counts, and non-empty comment
-/// texts.
+/// Check the column layout, sample count, and counts of the 2 labels. Each comment must contain
+/// text.
 fn assert_youtube_spam_semantics(table: &Table) {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_youtube_spam_schema(table);
@@ -87,8 +91,8 @@ fn assert_youtube_spam_semantics(table: &Table) {
         assert!(!text.is_empty(), "texts[{i}] should not be empty");
     }
 
-    // The first record is a known spam comment. The pinned SHA-256 fixes the
-    // dataset order: the loader concatenates the five per-video CSVs Psy-first.
+    // The first record is a known spam comment. The pinned SHA-256 fixes the dataset order: the
+    // loader concatenates the 5 per-video CSVs Psy-first.
     assert_eq!(labels[0], "spam");
     assert!(
         texts[0].starts_with("Huh, anyway check out this"),
@@ -99,7 +103,7 @@ fn assert_youtube_spam_semantics(table: &Table) {
 
 #[test]
 fn test_load_youtube_spam() {
-    let download_dir = "./test_load_youtube_spam"; // the loader creates the directory if it does not exist
+    let download_dir = "./test_load_youtube_spam"; // The loader creates the directory if necessary.
 
     let dataset = YoutubeSpam::new(download_dir);
     assert_youtube_spam_semantics(dataset.data().unwrap());
@@ -113,8 +117,8 @@ fn test_youtube_spam_no_need_download() {
     let download_dir_path = Path::new(download_dir);
     create_dir_all(download_dir_path).unwrap();
 
-    // The first load downloads, extracts, and concatenates the five per-video
-    // CSVs into the cache. The next instance then reuses the combined file.
+    // The first load downloads, extracts, and concatenates the 5 per-video CSVs into the cache.
+    // The next instance then reuses the combined file.
     YoutubeSpam::new(download_dir).data().unwrap();
     assert!(
         file_sha256_matches(
@@ -162,12 +166,12 @@ fn test_youtube_spam_into_data() {
 
     let dataset = YoutubeSpam::new(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // into_data() consumes `dataset`. The returned table is fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_youtube_spam_schema(&table);
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::String(values)) = table.column_mut("text").map(|c| c.data_mut()) {
         values[0] = "cleaned text".to_string();
     }
@@ -187,8 +191,7 @@ fn test_youtube_spam_take_data() {
     let table = dataset.take_data().unwrap();
     assert_eq!(table.n_samples(), N_SAMPLES);
 
-    // take_data() resets the instance to unloaded, but it stays usable. The next
-    // access reloads it (from the cached file) and yields the same shape.
+    // `take_data` clears the in-memory table. The next load reads the cached file.
     assert_eq!(dataset.data().unwrap().n_samples(), N_SAMPLES);
 
     remove_dir_all(download_dir).unwrap();
@@ -199,10 +202,10 @@ fn test_youtube_spam_get_data() {
     let download_dir = "./test_youtube_spam_get_data";
 
     let dataset = YoutubeSpam::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
-    // After loading, get_data() returns the cached reference.
+    // After a load, `get_data` returns a reference to the cached table.
     dataset.data().unwrap();
     assert_eq!(dataset.get_data().unwrap().n_samples(), N_SAMPLES);
 
@@ -214,11 +217,10 @@ fn test_youtube_spam_get_data_mut() {
     let download_dir = "./test_youtube_spam_get_data_mut";
 
     let mut dataset = YoutubeSpam::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
-    // get_data_mut() mutates the cached text column in place, with no clone or
-    // reload.
+    // `get_data_mut` mutates the cached text column in place.
     dataset.data().unwrap();
     if let Some(table) = dataset.get_data_mut()
         && let Some(ColumnData::String(values)) = table.column_mut("text").map(|c| c.data_mut())
@@ -226,7 +228,7 @@ fn test_youtube_spam_get_data_mut() {
         values[0] = "normalized".to_string();
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(
         table.column("text").unwrap().as_string().unwrap()[0],

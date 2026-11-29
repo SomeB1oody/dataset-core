@@ -1,5 +1,11 @@
+//! Integration tests for the daily Bike Sharing dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -10,10 +16,10 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// SHA256 of the cached daily Bike Sharing dataset file (`bike_sharing_daily.csv`).
+/// SHA-256 of the cached daily Bike Sharing dataset file (`bike_sharing_daily.csv`).
 const BIKE_DAILY_SHA256: &str = "a6bcf826782d3c0fbfdcbeead17cd0884185a0dafe8ff10cd48a874ee7ba18be";
 
-/// The daily subset holds one record per day of 2011 and 2012.
+/// The daily subset holds 1 record per day of 2011 and 2012.
 const N_SAMPLES: usize = 731;
 
 /// Number of feature columns.
@@ -25,8 +31,8 @@ const N_TARGETS: usize = 3;
 /// Number of columns in the table: the date, the features, and the targets.
 const N_COLUMNS: usize = 1 + N_FEATURES + N_TARGETS;
 
-/// Sum of the `cnt` column over the whole subset. The hourly subset sums to the
-/// same total, because both aggregate one rental log.
+/// Sum of the `cnt` column over the whole subset. The hourly subset sums to the same total,
+/// because both aggregate 1 rental log.
 const TOTAL_CNT: f64 = 3_292_679.0;
 
 /// The 15 column names, in source order.
@@ -66,7 +72,7 @@ const FEATURE_NAMES: [&str; N_FEATURES] = [
 /// The target column names, in source order.
 const TARGET_NAMES: [&str; N_TARGETS] = ["casual", "registered", "cnt"];
 
-/// Assert that the table names and types its columns as the docs claim.
+/// Check the column names and types.
 fn assert_bike_daily_layout(table: &Table) {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), N_COLUMNS);
@@ -111,8 +117,8 @@ fn assert_bike_daily_semantics(table: &Table) {
     assert_eq!(features.shape(), &[N_SAMPLES, N_FEATURES]);
     assert_eq!(targets.shape(), &[N_SAMPLES, N_TARGETS]);
 
-    // The daily subset covers every day of the two years once, in chronological
-    // order and with no gaps.
+    // The daily subset covers every day of the 2 years once, in chronological order and with no
+    // gaps.
     assert_eq!(dates[0], "2011-01-01");
     assert_eq!(dates[N_SAMPLES - 1], "2012-12-31");
     let unique_dates: HashSet<&str> = dates.iter().map(|s| s.as_str()).collect();
@@ -291,7 +297,7 @@ fn assert_bike_daily_semantics(table: &Table) {
 // Verifies that the daily Bike Sharing dataset loads with the correct shapes,
 // date range, feature domains, and target identity.
 fn test_load_bike_sharing_daily() {
-    let download_dir = "./test_load_bike_sharing_daily"; // the loader creates this directory if it is missing
+    let download_dir = "./test_load_bike_sharing_daily"; // The loader creates the directory if necessary.
 
     let dataset = BikeSharingDaily::new(download_dir);
     let table = dataset.data().unwrap();
@@ -308,7 +314,7 @@ fn test_bike_sharing_daily_no_need_download() {
     let download_dir_path = Path::new(download_dir);
     create_dir_all(download_dir_path).unwrap();
 
-    // The first load primes the cache. The second instance then reuses it.
+    // The first loader caches the file. The second loader uses the cached file.
     BikeSharingDaily::new(download_dir).data().unwrap();
     assert!(
         file_sha256_matches(
@@ -359,12 +365,12 @@ fn test_bike_sharing_daily_into_data() {
 
     let dataset = BikeSharingDaily::new(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // into_data() consumed `dataset`. The table is now fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), N_COLUMNS);
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Numeric(values)) = table.column_mut("season").map(|c| c.data_mut()) {
         values[0] = 4.0;
     }
@@ -387,8 +393,7 @@ fn test_bike_sharing_daily_take_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), N_COLUMNS);
 
-    // After take_data, the instance resets to unloaded but stays usable. The next
-    // access reloads it from the cached file and yields the same shape.
+    // `take_data` clears the in-memory table. The next load uses the cached file.
     let table = dataset.data().unwrap();
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), N_COLUMNS);
@@ -397,12 +402,12 @@ fn test_bike_sharing_daily_take_data() {
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_bike_sharing_daily_get_data() {
     let download_dir = "./test_bike_sharing_daily_get_data";
 
     let dataset = BikeSharingDaily::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
     dataset.data().unwrap();
@@ -419,7 +424,7 @@ fn test_bike_sharing_daily_get_data_mut() {
     let download_dir = "./test_bike_sharing_daily_get_data_mut";
 
     let mut dataset = BikeSharingDaily::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
     // get_data_mut() scales `temp` back to degrees Celsius in place, with no
@@ -431,7 +436,7 @@ fn test_bike_sharing_daily_get_data_mut() {
         values[0] *= 41.0;
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(
         table.column("temp").unwrap().as_numeric().unwrap()[0],

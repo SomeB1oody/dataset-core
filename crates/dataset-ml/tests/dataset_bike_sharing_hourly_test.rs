@@ -1,5 +1,11 @@
+//! Integration tests for the hourly Bike Sharing dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -10,7 +16,7 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// SHA256 of the cached hourly Bike Sharing dataset file (`bike_sharing_hourly.csv`).
+/// SHA-256 of the cached hourly Bike Sharing dataset file (`bike_sharing_hourly.csv`).
 const BIKE_HOURLY_SHA256: &str = "e03de4ee4ef4dc376ac6e04bf829673c6269e8eba5c60fa121640fa2f829504f";
 
 /// The hourly subset holds this many records.
@@ -25,11 +31,11 @@ const N_TARGETS: usize = 3;
 /// Number of columns in the table: the date, the features, and the targets.
 const N_COLUMNS: usize = 1 + N_FEATURES + N_TARGETS;
 
-/// The two years span this many distinct dates.
+/// The 2 years span this many distinct dates.
 const N_DATES: usize = 731;
 
-/// Sum of the `cnt` column over the whole subset. The daily subset sums to the
-/// same total, because both aggregate one rental log.
+/// Sum of the `cnt` column over the whole subset. The daily subset sums to the same total, because
+/// both aggregate 1 rental log.
 const TOTAL_CNT: f64 = 3_292_679.0;
 
 /// The 16 column names, in source order.
@@ -71,7 +77,7 @@ const FEATURE_NAMES: [&str; N_FEATURES] = [
 /// The target column names, in source order.
 const TARGET_NAMES: [&str; N_TARGETS] = ["casual", "registered", "cnt"];
 
-/// Assert that the table names and types its columns as the docs claim.
+/// Check the column names and types.
 fn assert_bike_hourly_layout(table: &Table) {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), N_COLUMNS);
@@ -112,9 +118,8 @@ fn assert_bike_hourly_semantics(table: &Table) {
     assert_eq!(features.shape(), &[N_SAMPLES, N_FEATURES]);
     assert_eq!(targets.shape(), &[N_SAMPLES, N_TARGETS]);
 
-    // The dates run over the two full years, in chronological order. The source
-    // omits the hours with no rental activity, so a date repeats once per
-    // recorded hour of that day.
+    // The dates run over the 2 full years, in chronological order. The source omits the hours with
+    // no rental activity, so a date repeats once per recorded hour of that day.
     assert_eq!(dates[0], "2011-01-01");
     assert_eq!(dates[N_SAMPLES - 1], "2012-12-31");
     let unique_dates: HashSet<&str> = dates.iter().map(|s| s.as_str()).collect();
@@ -295,7 +300,7 @@ fn assert_bike_hourly_semantics(table: &Table) {
 // Verifies that the hourly Bike Sharing dataset loads with the correct shapes,
 // date range, feature domains, and target identity.
 fn test_load_bike_sharing_hourly() {
-    let download_dir = "./test_load_bike_sharing_hourly"; // the loader creates this directory if it is missing
+    let download_dir = "./test_load_bike_sharing_hourly"; // The loader creates the directory if necessary.
 
     let dataset = BikeSharingHourly::new(download_dir);
     let table = dataset.data().unwrap();
@@ -312,7 +317,7 @@ fn test_bike_sharing_hourly_no_need_download() {
     let download_dir_path = Path::new(download_dir);
     create_dir_all(download_dir_path).unwrap();
 
-    // The first load primes the cache. The second instance then reuses it.
+    // The first loader caches the file. The second loader uses the cached file.
     BikeSharingHourly::new(download_dir).data().unwrap();
     assert!(
         file_sha256_matches(
@@ -363,12 +368,12 @@ fn test_bike_sharing_hourly_into_data() {
 
     let dataset = BikeSharingHourly::new(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // into_data() consumed `dataset`. The table is now fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), N_COLUMNS);
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Numeric(values)) = table.column_mut("season").map(|c| c.data_mut()) {
         values[0] = 4.0;
     }
@@ -391,8 +396,7 @@ fn test_bike_sharing_hourly_take_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), N_COLUMNS);
 
-    // After take_data, the instance resets to unloaded but stays usable. The next
-    // access reloads it from the cached file and yields the same shape.
+    // `take_data` clears the in-memory table. The next load uses the cached file.
     let table = dataset.data().unwrap();
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), N_COLUMNS);
@@ -401,12 +405,12 @@ fn test_bike_sharing_hourly_take_data() {
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_bike_sharing_hourly_get_data() {
     let download_dir = "./test_bike_sharing_hourly_get_data";
 
     let dataset = BikeSharingHourly::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
     dataset.data().unwrap();
@@ -423,7 +427,7 @@ fn test_bike_sharing_hourly_get_data_mut() {
     let download_dir = "./test_bike_sharing_hourly_get_data_mut";
 
     let mut dataset = BikeSharingHourly::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
     // get_data_mut() scales `temp` back to degrees Celsius in place, with no
@@ -435,7 +439,7 @@ fn test_bike_sharing_hourly_get_data_mut() {
         values[0] *= 41.0;
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(
         table.column("temp").unwrap().as_numeric().unwrap()[0],

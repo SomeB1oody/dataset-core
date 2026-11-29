@@ -1,18 +1,15 @@
-#![cfg(feature = "dataset")]
-
 //! Integration tests for the `MlDataset` trait.
 //!
-//! Most assertions here need no network access. The trait's inspection methods
-//! (`storage_dir`, `is_loaded`, `peek`) never trigger a load. The tests that do
-//! load use Iris, the smallest dataset in the crate.
+//! The tests check inspection, loading, and changes to cached data. Tests that load data use Iris.
+
+#![cfg(feature = "dataset")]
 
 use dataset_ml::table::ColumnData;
 use dataset_ml::traits::MlDataset;
 use dataset_ml::{Digits, Iris, SmsSpam, Titanic};
 use std::fs::remove_dir_all;
 
-/// A generic summary, written against the trait rather than a concrete loader.
-/// Its existence is the point of the trait: it compiles for every dataset.
+/// Return the dataset name and storage directory through the `MlDataset` trait.
 fn summarize<D: MlDataset>(dataset: &D) -> String {
     format!("{} in {}", D::NAME, dataset.storage_dir())
 }
@@ -73,7 +70,7 @@ fn n_samples_agrees_with_every_column() {
     let dataset = Iris::new(download_dir);
     let table = dataset.load().unwrap();
 
-    // The table's guarantee: every column holds `n_samples` values.
+    // Every column holds `n_samples` values.
     assert_eq!(dataset.n_samples().unwrap(), table.n_samples());
     for column in table.columns() {
         assert_eq!(
@@ -84,8 +81,7 @@ fn n_samples_agrees_with_every_column() {
         );
     }
 
-    // The column split is what the loader documents: four numeric inputs and one
-    // string label.
+    // Iris has 4 numeric features and 1 string label.
     assert_eq!(Iris::FEATURE_NAMES.len(), 4);
     for name in Iris::FEATURE_NAMES {
         assert!(
@@ -135,7 +131,7 @@ fn load_mut_and_unload_move_data_without_cloning() {
     assert_eq!(owned.n_samples(), 150);
     assert!(!dataset.is_loaded());
 
-    // The reset loader reads the file again from disk, so the edit is gone.
+    // The next load reads the original data from the cache file.
     assert_eq!(
         dataset
             .load()

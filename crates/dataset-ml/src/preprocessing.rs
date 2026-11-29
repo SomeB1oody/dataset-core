@@ -1,25 +1,21 @@
-//! Preprocessing helpers for the loaded datasets.
+//! Dataset splitting, feature scaling, and categorical encoding.
 //!
-//! Every loader in this crate returns a [`Table`](crate::table::Table) of raw
-//! [`ndarray`] columns: numbers exactly as the source published them, and
-//! categorical values as strings. Model input usually needs four steps: split
-//! off an evaluation set, scale the numeric columns, encode the categorical
-//! columns, and encode the labels. This module provides those steps, so a user
-//! does not need to reimplement them or add a framework dependency just to run a
-//! baseline.
+//! The split functions return row indices. Apply the same indices to features and labels.
+//! Use [`ndarray`]'s `select` method with `Axis(0)` to select rows.
 //!
-//! # Splitting is index-based
+//! The split functions use a SplitMix64 generator with an explicit `u64` seed.
+//! The same inputs and seed produce the same results.
 //!
-//! The splitting functions ([`train_test_split`](crate::preprocessing::train_test_split),
-//! [`stratified_split`](crate::preprocessing::stratified_split),
-//! [`k_fold_indices`](crate::preprocessing::k_fold_indices),
-//! [`shuffled_indices`](crate::preprocessing::shuffled_indices)) return **row indices**, not arrays.
-//! That is deliberate. A sample spans every column of the loader's
-//! [`Table`](crate::table::Table). One index list keeps them aligned. Convert
-//! indices to arrays with ndarray's own `select`. The example below also needs the
-//! `dataset` feature:
+//! The scalers compute column statistics from finite values and preserve non-finite values.
+//! Fit on training rows, then apply the same statistics to test rows.
+//!
+//! # Examples
+//!
+//! This example requires the `dataset` feature.
 //!
 //! ```no_run
+//! # #[cfg(feature = "dataset")]
+//! # {
 //! use dataset_ml::Iris;
 //! use dataset_ml::preprocessing::train_test_split;
 //! use ndarray::Axis;
@@ -39,23 +35,8 @@
 //!
 //! assert_eq!(train_x.nrows(), 120);
 //! assert_eq!(test_x.nrows(), 30);
+//! # }
 //! ```
-//!
-//! # Determinism
-//!
-//! Everything that shuffles takes an explicit `u64` seed and uses a
-//! [SplitMix64](https://doi.org/10.1145/2714064.2660195) generator built into this
-//! crate. It has no `rand` dependency and no hidden global state. The same seed
-//! and the same inputs always produce the same split, on every platform and every
-//! release of this crate.
-//!
-//! # Missing values
-//!
-//! Several loaders encode a missing number as `NaN` (`titanic`, `palmer_penguins`,
-//! `heart_disease`). The scalers here compute their statistics over the
-//! **finite** values of each column. Non-finite entries stay untouched, so a
-//! missing value stays missing instead of corrupting the whole column's
-//! statistics. Decide how to impute it yourself.
 
 use dataset_core::DatasetError;
 use ndarray::{Array1, Array2, ArrayView2};
@@ -64,28 +45,20 @@ use std::collections::HashMap;
 /// The name this module uses to tag its errors.
 const MODULE_NAME: &str = "preprocessing";
 
-/// A pair of disjoint row-index lists that a splitting function produces.
+/// The train and held-out row indices from a split.
 ///
-/// The first list is the training side, the second is the held-out side (the test
-/// set for [`train_test_split`] / [`stratified_split`], the validation fold for
-/// [`k_fold_indices`]). Use them to index into your arrays with ndarray's
-/// `select(Axis(0), &indices)`.
+/// The 2 lists have no common indices.
+/// The held-out rows are for testing or validation.
 pub type IndexSplit = (Vec<usize>, Vec<usize>);
 
-/// A small, fast, fully deterministic pseudo-random number generator.
-///
-/// This is Steele, Lea, and Flood's SplitMix64, the finalizer that seeds many
-/// modern generators. It is not cryptographically secure. It does not need to
-/// be: it exists to make shuffling and splitting reproducible across platforms
-/// without adding a dependency. It works well enough for choosing which rows
-/// land in which fold.
+/// A deterministic SplitMix64 generator.
 struct SplitMix64 {
+    /// The current generator state.
     state: u64,
 }
 
 impl SplitMix64 {
-    /// The odd constant this generator adds to its state at each step (the 64-bit
-    /// golden ratio).
+    /// The increment for each generator step.
     const GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
 
     /// Seed a generator. Every `u64` is a valid seed, including `0`.
@@ -106,18 +79,15 @@ impl SplitMix64 {
 
     /// Produce a uniformly distributed value in `0..bound`.
     ///
-    /// This uses rejection sampling rather than a plain modulo. Every value in the
-    /// range is then equally likely: a modulo would over-represent the low values
-    /// whenever `bound` does not divide 2^64.
+    /// Discard some draws before taking the remainder to avoid bias.
     ///
     /// # Panics
     ///
-    /// Panics if `bound` is 0. Callers in this module guarantee it is not.
+    /// Panics if `bound` is 0.
     fn below(&mut self, bound: u64) -> u64 {
         assert!(bound > 0, "bound must be positive");
 
-        // The largest multiple of `bound` that fits in a u64. Draws at or above it
-        // would bias the result, so the generator discards and redraws them.
+        // Accept a range whose size is a multiple of `bound`.
         let limit = u64::MAX - (u64::MAX % bound) - (bound - 1);
 
         loop {
@@ -139,10 +109,7 @@ impl SplitMix64 {
 
 /// Return `0..n_samples` in a deterministic pseudo-random order.
 ///
-/// The other functions in this module build on this shuffling primitive. Use it
-/// directly to reorder a dataset without splitting it. For example, use it before
-/// a pass over data that arrived grouped by class, as `iris`, `covtype`, and
-/// `movie_review_polarity` do.
+/// Use these indices to reorder a dataset without splitting it.
 ///
 /// # Parameters
 ///
@@ -153,19 +120,20 @@ impl SplitMix64 {
 ///
 /// - `Vec<usize>` - A permutation of `0..n_samples`.
 ///
-/// # Example
+/// # Examples
+///
 /// ```rust
 /// use dataset_ml::preprocessing::shuffled_indices;
 ///
 /// let order = shuffled_indices(5, 42);
 /// assert_eq!(order.len(), 5);
 ///
-/// // Every index appears exactly once...
+/// // Each index occurs 1 time.
 /// let mut sorted = order.clone();
 /// sorted.sort_unstable();
 /// assert_eq!(sorted, vec![0, 1, 2, 3, 4]);
 ///
-/// // ...and the same seed reproduces the same order.
+/// // The same seed gives the same order.
 /// assert_eq!(shuffled_indices(5, 42), order);
 /// ```
 pub fn shuffled_indices(n_samples: usize, seed: u64) -> Vec<usize> {
@@ -177,12 +145,9 @@ pub fn shuffled_indices(n_samples: usize, seed: u64) -> Vec<usize> {
 
 /// Split `0..n_samples` into shuffled train and test index lists.
 ///
-/// The test set gets `round(n_samples * test_ratio)` rows, clamped so that neither
-/// side is empty whenever there are at least two samples. The train set gets the
-/// rest. Both lists are in shuffled order, so a dataset stored grouped by class
-/// (the common case) does not produce a train set missing a class.
-///
-/// To keep each class's proportion intact, use [`stratified_split`] instead.
+/// The function rounds `n_samples * test_ratio` to get the requested test size.
+/// For 1 sample, the test set is empty. For 2 or more, each set gets at least 1 sample.
+/// Use [`stratified_split`] to distribute samples of each class between the sets.
 ///
 /// # Parameters
 ///
@@ -195,12 +160,8 @@ pub fn shuffled_indices(n_samples: usize, seed: u64) -> Vec<usize> {
 /// - `IndexSplit` - The `(train, test)` row indices. Together they are
 ///   a permutation of `0..n_samples`, and they never overlap.
 ///
-/// # Errors
+/// # Examples
 ///
-/// - `DatasetError::ValidationError` - Returns this when `n_samples` is 0, or when
-///   `test_ratio` is not a finite value in `0.0..=1.0`.
-///
-/// # Example
 /// ```rust
 /// use dataset_ml::preprocessing::train_test_split;
 ///
@@ -208,11 +169,16 @@ pub fn shuffled_indices(n_samples: usize, seed: u64) -> Vec<usize> {
 /// assert_eq!(train.len(), 120);
 /// assert_eq!(test.len(), 30);
 ///
-/// // The two sides are disjoint and cover everything.
+/// // Each sample appears in 1 set.
 /// let mut all: Vec<usize> = train.iter().chain(test.iter()).copied().collect();
 /// all.sort_unstable();
 /// assert_eq!(all, (0..150).collect::<Vec<_>>());
 /// ```
+///
+/// # Errors
+///
+/// - `DatasetError::DataFormatError` with `EmptyDataset` - If `n_samples` is 0.
+/// - `DatasetError::ValidationError` - If `test_ratio` is outside `0.0..=1.0` or is non-finite.
 pub fn train_test_split(
     n_samples: usize,
     test_ratio: f64,
@@ -233,21 +199,13 @@ pub fn train_test_split(
 
 /// Split into train and test index lists that preserve each class's proportion.
 ///
-/// Like [`train_test_split`], but this function draws the split **within** each
-/// class rather than over the whole dataset. A class that holds 10% of the
-/// samples then holds about 10% of the train set and 10% of the test set. This
-/// matters for the imbalanced loaders: `sms_spam` (13% spam), `covtype` (its
-/// rarest cover type is under 0.5%), and `kddcup99`. An unstratified split can
-/// omit a rare class from the test set completely.
-///
-/// Every class with at least two members contributes at least one row to each side.
-/// A class with a single member contributes it to the train set.
+/// Split each class independently to keep class proportions similar in both sets.
+/// Each class with at least 2 samples contributes at least 1 sample to each set.
+/// A class with 1 sample contributes that sample to the train set.
 ///
 /// # Parameters
 ///
-/// - `labels` - The per-sample class labels, of any comparable, hashable type
-///   (`&str`, `String`, `u8`, `char`, and so on). This covers every label type
-///   this crate produces.
+/// - `labels` - The class label of each sample. Labels must support hashing and equality.
 /// - `test_ratio` - Fraction of each class to place in the test set, in `0.0..=1.0`.
 /// - `seed` - Seed for the internal generator. The same seed always yields the same split.
 ///
@@ -256,23 +214,24 @@ pub fn train_test_split(
 /// - `IndexSplit` - The `(train, test)` row indices, each in shuffled
 ///   order. Together they are a permutation of `0..labels.len()`.
 ///
-/// # Errors
+/// # Examples
 ///
-/// - `DatasetError::ValidationError` - Returns this when `labels` is empty, or when
-///   `test_ratio` is not a finite value in `0.0..=1.0`.
-///
-/// # Example
 /// ```rust
 /// use dataset_ml::preprocessing::stratified_split;
 ///
-/// // Nine samples of class "a", one of class "b".
+/// // 9 samples have label "a". 1 sample has label "b".
 /// let labels = ["a", "a", "a", "a", "a", "a", "a", "a", "a", "b"];
 /// let (train, test) = stratified_split(&labels, 0.5, 7).unwrap();
 ///
-/// // The lone "b" cannot be in both sides, so it stays in the train set.
+/// // The only sample of class "b" stays in the train set.
 /// assert!(train.contains(&9));
 /// assert_eq!(train.len() + test.len(), 10);
 /// ```
+///
+/// # Errors
+///
+/// - `DatasetError::DataFormatError` with `EmptyDataset` - If `labels` is empty.
+/// - `DatasetError::ValidationError` - If `test_ratio` is outside `0.0..=1.0` or is non-finite.
 pub fn stratified_split<T: std::hash::Hash + Eq>(
     labels: &[T],
     test_ratio: f64,
@@ -283,8 +242,7 @@ pub fn stratified_split<T: std::hash::Hash + Eq>(
     }
     validate_ratio(test_ratio)?;
 
-    // Group row indices by class, keeping first-appearance order so the result does
-    // not depend on `HashMap` iteration order.
+    // Record classes in order of appearance for reproducible splits.
     let mut order: Vec<&T> = Vec::new();
     let mut groups: HashMap<&T, Vec<usize>> = HashMap::new();
     for (index, label) in labels.iter().enumerate() {
@@ -292,7 +250,6 @@ pub fn stratified_split<T: std::hash::Hash + Eq>(
             order.push(label);
             Vec::new()
         });
-        // The line above creates the entry if it was missing, so this lookup cannot fail.
         groups.get_mut(label).expect("group exists").push(index);
     }
 
@@ -304,7 +261,7 @@ pub fn stratified_split<T: std::hash::Hash + Eq>(
         let mut group = groups.remove(label).expect("group exists");
         rng.shuffle(&mut group);
 
-        // A single-member class cannot be split, so it goes to the train set.
+        // Keep a class of 1 sample in the train set.
         let n_test = if group.len() < 2 {
             0
         } else {
@@ -316,7 +273,7 @@ pub fn stratified_split<T: std::hash::Hash + Eq>(
         test.extend(group_test);
     }
 
-    // Re-shuffle so the classes do not stay grouped in the result.
+    // Shuffle both sets to mix the classes.
     rng.shuffle(&mut train);
     rng.shuffle(&mut test);
 
@@ -325,11 +282,9 @@ pub fn stratified_split<T: std::hash::Hash + Eq>(
 
 /// Partition `0..n_samples` into `k` cross-validation folds.
 ///
-/// This function shuffles the samples once and deals them into `k` folds whose
-/// sizes differ by at most one. Each entry of the result is the
-/// `(train, validation)` pair for one fold. The validation list is that fold, and
-/// the train list is everything else. Every sample serves as validation exactly
-/// once across the `k` rounds.
+/// This function shuffles the samples and divides them into `k` folds.
+/// The fold sizes differ by at most 1 sample.
+/// Each result uses 1 fold for validation and the other folds for training.
 ///
 /// # Parameters
 ///
@@ -341,12 +296,8 @@ pub fn stratified_split<T: std::hash::Hash + Eq>(
 ///
 /// - `Vec<IndexSplit>` - `k` pairs of `(train, validation)` row indices.
 ///
-/// # Errors
+/// # Examples
 ///
-/// - `DatasetError::ValidationError` - Returns this when `n_samples` is 0, or when `k`
-///   is less than 2 or greater than `n_samples`.
-///
-/// # Example
 /// ```rust
 /// use dataset_ml::preprocessing::k_fold_indices;
 ///
@@ -358,11 +309,20 @@ pub fn stratified_split<T: std::hash::Hash + Eq>(
 ///     assert_eq!(train.len(), 8);
 /// }
 ///
-/// // Each sample is validated exactly once.
+/// // Each sample appears in 1 validation set.
 /// let mut validated: Vec<usize> = folds.iter().flat_map(|(_, v)| v.clone()).collect();
 /// validated.sort_unstable();
 /// assert_eq!(validated, (0..10).collect::<Vec<_>>());
 /// ```
+///
+/// # Errors
+///
+/// - `DatasetError::DataFormatError` with `EmptyDataset` - If `n_samples` is 0.
+/// - `DatasetError::ValidationError` - If `k` is less than 2 or greater than `n_samples`.
+///
+/// # Performance
+///
+/// The result stores `k * n_samples` indices.
 pub fn k_fold_indices(
     n_samples: usize,
     k: usize,
@@ -379,9 +339,7 @@ pub fn k_fold_indices(
 
     let indices = shuffled_indices(n_samples, seed);
 
-    // Deal the samples into folds of size `n / k`. The first `n % k` folds get one
-    // extra sample, so every sample is used and no fold is more than one larger
-    // than another.
+    // Give the first `n_samples % k` folds 1 extra sample each.
     let base = n_samples / k;
     let remainder = n_samples % k;
 
@@ -405,14 +363,7 @@ pub fn k_fold_indices(
     Ok(folds)
 }
 
-/// Map labels of any type to consecutive integer codes.
-///
-/// Turns a label vector into the `0..n_classes` codes most training code
-/// expects. A loader holds its labels in an `Array1<String>`, and this function
-/// also accepts any other comparable type. It returns the class list needed to
-/// decode a prediction. This function numbers classes in **sorted** order, so the
-/// encoding depends only on the set of labels present, never on their order in
-/// the file.
+/// Map labels to consecutive integer codes in sorted class order.
 ///
 /// # Parameters
 ///
@@ -423,11 +374,8 @@ pub fn k_fold_indices(
 /// - `(Array1<usize>, Vec<T>)` - The per-sample codes, and the sorted class list
 ///   where index `i` is the class encoded as `i`.
 ///
-/// # Errors
+/// # Examples
 ///
-/// - `DatasetError::ValidationError` - Returns this when `labels` is empty.
-///
-/// # Example
 /// ```rust
 /// use dataset_ml::preprocessing::label_encode;
 /// use ndarray::array;
@@ -435,13 +383,17 @@ pub fn k_fold_indices(
 /// let labels = array!["virginica", "setosa", "setosa", "versicolor"];
 /// let (codes, classes) = label_encode(&labels).unwrap();
 ///
-/// // Classes get numbers alphabetically, not in order of appearance.
+/// // Codes follow alphabetical order.
 /// assert_eq!(classes, vec!["setosa", "versicolor", "virginica"]);
 /// assert_eq!(codes, array![2, 0, 0, 1]);
 ///
 /// // Decode a prediction through the class list.
 /// assert_eq!(classes[codes[0]], "virginica");
 /// ```
+///
+/// # Errors
+///
+/// - `DatasetError::DataFormatError` with `EmptyDataset` - If `labels` is empty.
 pub fn label_encode<T: Clone + Ord>(
     labels: &Array1<T>,
 ) -> Result<(Array1<usize>, Vec<T>), DatasetError> {
@@ -464,9 +416,7 @@ pub fn label_encode<T: Clone + Ord>(
 
 /// Count how many samples carry each label.
 ///
-/// This is a quick way to see how balanced a dataset is before choosing between
-/// [`train_test_split`] and [`stratified_split`]. This function returns counts in
-/// sorted class order, matching the numbering [`label_encode`] assigns.
+/// The sorted class order matches the numbering that [`label_encode`] assigns.
 ///
 /// # Parameters
 ///
@@ -476,7 +426,8 @@ pub fn label_encode<T: Clone + Ord>(
 ///
 /// - `Vec<(T, usize)>` - Each distinct class and its sample count, sorted by class.
 ///
-/// # Example
+/// # Examples
+///
 /// ```rust
 /// use dataset_ml::preprocessing::class_counts;
 /// use ndarray::array;
@@ -499,41 +450,22 @@ pub fn class_counts<T: Clone + Ord>(labels: &Array1<T>) -> Vec<(T, usize)> {
     counts
 }
 
-/// Fitting a scaler produces these per-column statistics. Reuse them to replay the
-/// same transform on new data.
+/// Column statistics for the transform `(value - center) / scale`.
 ///
-/// Fit a scaler on the **training** rows only. Then apply it unchanged to the test
-/// rows. Fitting it on everything leaks information about the test set into
-/// training. That is why [`standardize`] and [`min_max_scale`] return this struct.
-/// Keep it. Pass it to [`apply_scaler`] for every later batch.
-///
-/// The two field names describe the general shape of the transform,
-/// `(value - center) / scale`:
-///
-/// - [`standardize`] sets `center` to the column mean and `scale` to its standard
-///   deviation.
-/// - [`min_max_scale`] sets `center` to the column minimum and `scale` to its range.
+/// Fit the scaler on training rows. Use [`apply_scaler`] with those statistics on later rows.
+/// [`standardize`] uses the mean and standard deviation.
+/// [`min_max_scale`] uses the minimum and range.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scaler {
-    /// Per-column value that [`apply_scaler`] subtracts before scaling (mean, or minimum).
+    /// The value that [`apply_scaler`] subtracts from each entry in a column.
     pub center: Array1<f64>,
-    /// Per-column divisor (standard deviation, or range). Never 0: a constant
-    /// column gets a scale of 1, so it maps to all-zeros instead of `NaN`.
+    /// The divisor for each column. The fitting functions use 1 for constant columns.
     pub scale: Array1<f64>,
 }
 
-/// Standardize each feature column to zero mean and unit variance.
+/// Standardize the finite values in each column with its mean and population standard deviation.
 ///
-/// This is the classic z-score transform, `(value - mean) / std_dev`, applied per
-/// column. It is what distance-based and gradient-based models want from the raw
-/// numeric matrices these loaders return. Those columns routinely differ by orders
-/// of magnitude: for example, `adult`'s `fnlwgt` runs to the hundreds of thousands,
-/// while `education-num` goes no higher than 16.
-///
-/// This function computes the mean and standard deviation (population, that is,
-/// divided by `n`) over the **finite** values of each column. Non-finite entries
-/// stay untouched, so a `NaN` marking a missing value stays a `NaN`. A column with
-/// no variation gets a scale of 1 and maps to all zeros rather than dividing by 0.
+/// A constant column uses a scale of 1 and its finite values map to 0.
 ///
 /// # Parameters
 ///
@@ -544,11 +476,8 @@ pub struct Scaler {
 /// - `(Array2<f64>, Scaler)` - The standardized matrix, and the fitted per-column
 ///   statistics to replay on later data with [`apply_scaler`].
 ///
-/// # Errors
+/// # Examples
 ///
-/// - `DatasetError::ValidationError` - Returns this when `features` has no rows or no columns.
-///
-/// # Example
 /// ```rust
 /// use dataset_ml::preprocessing::standardize;
 /// use ndarray::array;
@@ -560,11 +489,14 @@ pub struct Scaler {
 /// assert_eq!(scaled[[1, 0]], 0.0); // the mean row maps to 0
 /// assert!((scaled[[0, 0]] + scaled[[2, 0]]).abs() < 1e-12); // symmetric about it
 /// ```
+///
+/// # Errors
+///
+/// - `DatasetError::DataFormatError` with `EmptyDataset` - If `features` has no rows or no columns.
 pub fn standardize(features: &Array2<f64>) -> Result<(Array2<f64>, Scaler), DatasetError> {
     let scaler = fit_scaler(features.view(), |column| {
         let (sum, count) = finite_sum(column);
         if count == 0 {
-            // Nothing finite to learn from: leave the column alone.
             return (0.0, 1.0);
         }
 
@@ -584,16 +516,10 @@ pub fn standardize(features: &Array2<f64>) -> Result<(Array2<f64>, Scaler), Data
     Ok((scaled, scaler))
 }
 
-/// Rescale each feature column into the `[0, 1]` range.
+/// Rescale the finite values in each column to the `[0, 1]` range.
 ///
-/// This is min-max scaling, `(value - min) / (max - min)`, applied per column.
-/// Prefer it over [`standardize`] when a bounded range matters more than a
-/// comparable spread. Use it for pixel-like features (`digits`), or as input to a
-/// model that expects `[0, 1]`.
-///
-/// As with [`standardize`], the minimum and maximum come from the **finite**
-/// values of each column. Non-finite entries stay untouched. A constant column
-/// maps to all zeros rather than dividing by 0.
+/// The transform is `(value - min) / (max - min)`.
+/// A constant column uses a scale of 1 and its finite values map to 0.
 ///
 /// # Parameters
 ///
@@ -604,11 +530,8 @@ pub fn standardize(features: &Array2<f64>) -> Result<(Array2<f64>, Scaler), Data
 /// - `(Array2<f64>, Scaler)` - The rescaled matrix, and the fitted per-column
 ///   statistics to replay on later data with [`apply_scaler`].
 ///
-/// # Errors
+/// # Examples
 ///
-/// - `DatasetError::ValidationError` - Returns this when `features` has no rows or no columns.
-///
-/// # Example
 /// ```rust
 /// use dataset_ml::preprocessing::min_max_scale;
 /// use ndarray::array;
@@ -618,6 +541,10 @@ pub fn standardize(features: &Array2<f64>) -> Result<(Array2<f64>, Scaler), Data
 ///
 /// assert_eq!(scaled, array![[0.0, 0.0], [1.0, 1.0]]);
 /// ```
+///
+/// # Errors
+///
+/// - `DatasetError::DataFormatError` with `EmptyDataset` - If `features` has no rows or no columns.
 pub fn min_max_scale(features: &Array2<f64>) -> Result<(Array2<f64>, Scaler), DatasetError> {
     let scaler = fit_scaler(features.view(), |column| {
         let mut min = f64::INFINITY;
@@ -630,7 +557,6 @@ pub fn min_max_scale(features: &Array2<f64>) -> Result<(Array2<f64>, Scaler), Da
         }
 
         if min > max {
-            // No finite values at all: leave the column alone.
             return (0.0, 1.0);
         }
 
@@ -642,13 +568,9 @@ pub fn min_max_scale(features: &Array2<f64>) -> Result<(Array2<f64>, Scaler), Da
     Ok((scaled, scaler))
 }
 
-/// Apply an already-fitted [`Scaler`] to a feature matrix.
+/// Apply a fitted [`Scaler`] to a feature matrix.
 ///
-/// Use this to replay a training-fitted scaler onto the test rows, or onto later
-/// data, without refitting. Refitting would give the two sets different transforms
-/// and leak test statistics into training.
-///
-/// Non-finite entries stay untouched, matching the fitting functions.
+/// This function preserves non-finite entries.
 ///
 /// # Parameters
 ///
@@ -659,12 +581,8 @@ pub fn min_max_scale(features: &Array2<f64>) -> Result<(Array2<f64>, Scaler), Da
 ///
 /// - `Array2<f64>` - The transformed matrix, with the same shape as `features`.
 ///
-/// # Errors
+/// # Examples
 ///
-/// - `DatasetError::LengthMismatch` - Returns this when `features` has a different
-///   number of columns than the scaler expects.
-///
-/// # Example
 /// ```rust
 /// use dataset_ml::preprocessing::{apply_scaler, standardize};
 /// use ndarray::array;
@@ -672,11 +590,19 @@ pub fn min_max_scale(features: &Array2<f64>) -> Result<(Array2<f64>, Scaler), Da
 /// let train = array![[1.0], [2.0], [3.0]];
 /// let (_scaled_train, scaler) = standardize(&train).unwrap();
 ///
-/// // This transforms the test rows with the training statistics, not their own.
+/// // Apply the training statistics to the test rows.
 /// let test = array![[2.0], [4.0]];
 /// let scaled_test = apply_scaler(&test, &scaler).unwrap();
 /// assert_eq!(scaled_test[[0, 0]], 0.0); // 2.0 was the training mean
 /// ```
+///
+/// # Panics
+///
+/// Panics if `scaler.scale` has fewer entries than `scaler.center` after the column count check passes.
+///
+/// # Errors
+///
+/// - `DatasetError::DataFormatError` with `LengthMismatch` - If the column count differs from `scaler.center.len()`.
 pub fn apply_scaler(features: &Array2<f64>, scaler: &Scaler) -> Result<Array2<f64>, DatasetError> {
     if features.ncols() != scaler.center.len() {
         return Err(DatasetError::length_mismatch(
@@ -693,8 +619,6 @@ pub fn apply_scaler(features: &Array2<f64>, scaler: &Scaler) -> Result<Array2<f6
         let scale = scaler.scale[column_index];
 
         for value in column.iter_mut() {
-            // A missing or infinite value has no meaningful scaled counterpart, so
-            // this loop leaves it unchanged instead of turning it into nonsense.
             if value.is_finite() {
                 *value = (*value - center) / scale;
             }
@@ -706,43 +630,25 @@ pub fn apply_scaler(features: &Array2<f64>, scaler: &Scaler) -> Result<Array2<f6
 
 /// One-hot encode a matrix of categorical string features.
 ///
-/// The mixed-type loaders (`adult`, `titanic`, `bank_marketing`, `abalone`,
-/// `kddcup99`, `palmer_penguins`) and the all-categorical ones (`mushroom`,
-/// `car_evaluation`) keep their categorical values in
-/// [`ColumnData::String`](crate::table::ColumnData::String) columns. Read each
-/// column by name with `as_string`, then stack the columns into an
-/// `Array2<String>`. No numeric model can consume strings directly. This function
-/// expands each column into one indicator column per level it takes. A row gets
-/// `1.0` in the column for its own level, and `0.0` everywhere else.
-///
-/// This function sorts levels within a column, so the output layout depends only
-/// on the values present. The returned names identify the columns as
-/// `<column>=<level>`, using `column_names` when supplied, and `column_0`,
-/// `column_1`, and so on otherwise.
-///
-/// This widens the matrix by however many distinct levels the data holds. That is
-/// harmless for `mushroom` (22 columns become 117). Before running it on
-/// `kddcup99`'s `service` column (70 levels over millions of rows), check the
-/// resulting width.
+/// Create an indicator column for each distinct value in a source column.
+/// Each row gets `1.0` for its value and `0.0` for the other values of that source column.
+/// The output keeps source column order and sorts the values within each source column.
+/// The output names use `<column>=<value>`.
+/// If `column_names` is absent, the source names start at `column_0`.
 ///
 /// # Parameters
 ///
 /// - `categorical` - The categorical matrix, shape `(n_samples, n_features)`.
 /// - `column_names` - Optional names for the source columns, used to build the
-///   output names. Must have one entry per column when supplied.
+///   output names. Supply 1 name per column.
 ///
 /// # Returns
 ///
 /// - `(Array2<f64>, Vec<String>)` - The indicator matrix, shape
-///   `(n_samples, total_levels)`, and one name per output column.
+///   `(n_samples, total_levels)`, and 1 name per output column.
 ///
-/// # Errors
+/// # Examples
 ///
-/// - `DatasetError::ValidationError` - Returns this when `categorical` has no rows or no columns.
-/// - `DatasetError::LengthMismatch` - Returns this when `column_names` is `Some` but
-///   its length does not match the column count.
-///
-/// # Example
 /// ```rust
 /// use dataset_ml::preprocessing::one_hot_encode;
 /// use ndarray::array;
@@ -757,6 +663,15 @@ pub fn apply_scaler(features: &Array2<f64>, scaler: &Scaler) -> Result<Array2<f6
 /// assert_eq!(names, vec!["sex=female", "sex=male", "port=C", "port=S"]);
 /// assert_eq!(encoded.row(0).to_vec(), vec![0.0, 1.0, 0.0, 1.0]); // male, S
 /// ```
+///
+/// # Errors
+///
+/// - `DatasetError::DataFormatError` with `EmptyDataset` - If `categorical` has no rows or no columns.
+/// - `DatasetError::DataFormatError` with `LengthMismatch` - If supplied names do not match the column count.
+///
+/// # Performance
+///
+/// The function allocates a dense matrix with `n_samples * total_levels` values.
 pub fn one_hot_encode(
     categorical: &Array2<String>,
     column_names: Option<&[&str]>,
@@ -778,12 +693,9 @@ pub fn one_hot_encode(
         ));
     }
 
-    // Collect each column's sorted levels first, so the output width is known before
-    // allocating the result matrix.
+    // Count distinct values before allocating the output matrix.
     let mut levels_per_column: Vec<Vec<&String>> = Vec::with_capacity(n_columns);
     for column_index in 0..n_columns {
-        // `into_iter` on the view yields references borrowed from `categorical`
-        // itself, so the collected levels outlive this loop iteration.
         let mut levels: Vec<&String> = categorical.column(column_index).into_iter().collect();
         levels.sort_unstable();
         levels.dedup();
@@ -830,15 +742,14 @@ fn validate_ratio(ratio: f64) -> Result<(), DatasetError> {
     Ok(())
 }
 
-/// How many of `n` samples go to the test side. Both sides stay non-empty
-/// whenever more than one sample exists.
+/// Get the test sample count. Each set gets at least 1 sample when `n` is at least 2.
 fn test_size(n: usize, ratio: f64) -> usize {
     let requested = (n as f64 * ratio).round() as usize;
 
     requested.clamp(usize::from(n > 1), n.saturating_sub(1))
 }
 
-/// Sum a column's finite values, and count how many there were.
+/// Sum and count the finite values in a column.
 fn finite_sum(column: &ndarray::ArrayView1<f64>) -> (f64, usize) {
     column
         .iter()
@@ -848,9 +759,8 @@ fn finite_sum(column: &ndarray::ArrayView1<f64>) -> (f64, usize) {
 
 /// Build a [`Scaler`] by applying `statistics` to every column of `features`.
 ///
-/// The closure returns that column's `(center, scale)`. If the scale is 0 (a
-/// constant column), the function replaces it with 1, so the transform maps that
-/// column to zeros instead of `NaN`.
+/// The closure returns `(center, scale)` for each column.
+/// Use 1 for any scale that is zero, negative, or NaN.
 fn fit_scaler(
     features: ArrayView2<f64>,
     statistics: impl Fn(&ndarray::ArrayView1<f64>) -> (f64, f64),

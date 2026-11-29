@@ -1,5 +1,12 @@
+//! Integration tests for the MNIST dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! They also check the image layout and the train, test, and combined subsets.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -10,7 +17,7 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// SHA256 of the cached (decompressed) test-partition image file.
+/// SHA-256 of the cached (decompressed) test-partition image file.
 const TEST_IMAGES_SHA256: &str = "0fa7898d509279e482958e8ce81c8e77db3f2f8254e26661ceb7762c4d494ce7";
 
 /// Cache filename of the decompressed test-partition image file.
@@ -28,10 +35,10 @@ const N_TEST: usize = 10_000;
 /// Number of images in both partitions together.
 const N_ALL: usize = 70_000;
 
-/// Number of pixels per image (28 × 28).
+/// Number of pixels per image (28 x 28).
 const N_PIXELS: usize = 784;
 
-/// The two column names, in source order.
+/// The 2 column names, in source order.
 const COLUMN_NAMES: [&str; 2] = ["pixels", "digit"];
 
 /// Images per digit class in the training partition, for classes `0` to `9`.
@@ -71,8 +78,7 @@ fn pixel_sum(pixels: &Array2<u8>) -> u64 {
     pixels.iter().map(|&pixel| u64::from(pixel)).sum()
 }
 
-/// Assert the column layout the documentation claims: the names, the named
-/// constants, and the column types.
+/// Check the column names, types, and loader constants.
 fn assert_mnist_columns(table: &Table) {
     assert_eq!(table.n_columns(), 2);
     assert_eq!(table.names().collect::<Vec<_>>(), COLUMN_NAMES);
@@ -93,8 +99,8 @@ fn assert_mnist_columns(table: &Table) {
     );
 }
 
-/// Assert the invariants that hold for every MNIST subset: the shapes, the
-/// label domain, and a background pixel in the top-left corner of every image.
+/// Check the shapes and label values for each MNIST subset. Check that the top-left pixel of each
+/// image is a background pixel.
 fn assert_mnist_shape(table: &Table, n_samples: usize) {
     assert_mnist_columns(table);
     assert_eq!(table.n_samples(), n_samples);
@@ -130,7 +136,7 @@ fn assert_mnist_shape(table: &Table, n_samples: usize) {
 // Verifies that the MNIST training partition loads with the correct column
 // layout, shapes, class balance, and pinned pixel values.
 fn test_load_mnist() {
-    let download_dir = "./test_load_mnist"; // the loader creates this directory if it is missing
+    let download_dir = "./test_load_mnist"; // The loader creates the directory if necessary.
 
     let dataset = Mnist::new(download_dir);
     let table = dataset.data().unwrap();
@@ -175,8 +181,8 @@ fn test_load_mnist() {
 }
 
 #[test]
-// Verifies that a 28x28 view of the pixels column reads the same bytes as the
-// flat rows, and that the feature matrix holds the same pixels as `f64`.
+// Checks that the 28 x 28 image view and the flat pixel rows match. The numeric feature matrix
+// stores the same values as `f64`.
 fn test_mnist_images_view() {
     let download_dir = "./test_mnist_images_view";
 
@@ -264,14 +270,13 @@ fn test_mnist_all_subset() {
     let pixels = pixels_of(table);
     let digits = digits_of(table);
 
-    // Train comes first, then test. The boundary sits at index 60,000: the last
-    // training label is an 8 and the first test label is a 7.
+    // The last training label is 8. The first test label is 7 at index 60,000.
     assert_eq!(digits[0], 5);
     assert_eq!(digits[N_TRAIN - 1], 8);
     assert_eq!(digits[N_TRAIN], 7);
     assert_eq!(digits[N_ALL - 1], 6);
 
-    // Every class count is the sum of the two partitions' counts.
+    // Every class count is the sum of the 2 partitions' counts.
     let counts = class_counts(digits);
     for digit in 0..10 {
         assert_eq!(
@@ -293,7 +298,7 @@ fn test_mnist_no_need_download() {
     let download_dir_path = Path::new(download_dir);
     create_dir_all(download_dir_path).unwrap();
 
-    // The first load primes the cache. The second instance then reuses it.
+    // The first loader caches the file. The second loader uses the cached file.
     Mnist::new_test(download_dir).data().unwrap();
     assert!(
         file_sha256_matches(
@@ -318,8 +323,8 @@ fn test_mnist_overwrite() {
     let download_dir_path = Path::new(download_dir);
     create_dir_all(download_dir_path).unwrap();
     {
-        // A short fake file cannot even hold an IDX header. The SHA256 check
-        // must reject it before the parser reads it.
+        // A short fake file cannot even hold an IDX header. The SHA-256 check must reject it
+        // before the parser reads it.
         let mut fake_images = File::create(download_dir_path.join(TEST_IMAGES_FILENAME)).unwrap();
         fake_images.write_all(b"fake data").unwrap();
         let mut fake_labels = File::create(download_dir_path.join(TEST_LABELS_FILENAME)).unwrap();
@@ -347,14 +352,14 @@ fn test_mnist_into_data() {
 
     let dataset = Mnist::new_test(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // into_data() consumed `dataset`. The table is now fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_mnist_columns(&table);
     assert_eq!(table.n_samples(), N_TEST);
     assert_eq!(pixels_of(&table).shape(), &[N_TEST, N_PIXELS]);
     assert_eq!(digits_of(&table).len(), N_TEST);
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Bytes(values)) = table.column_mut("pixels").map(|c| c.data_mut()) {
         values[[0, 0]] = 255;
     }
@@ -374,8 +379,7 @@ fn test_mnist_take_data() {
     assert_eq!(pixels_of(&table).shape(), &[N_TEST, N_PIXELS]);
     assert_eq!(digits_of(&table).len(), N_TEST);
 
-    // After take_data, the instance resets to unloaded but stays usable. The next
-    // access reloads it from the cached file and yields the same shapes.
+    // `take_data` clears the in-memory table. The next load uses the cached files.
     let table = dataset.data().unwrap();
     assert_eq!(pixels_of(table).shape(), &[N_TEST, N_PIXELS]);
     assert_eq!(digits_of(table).len(), N_TEST);
@@ -384,12 +388,12 @@ fn test_mnist_take_data() {
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_mnist_get_data() {
     let download_dir = "./test_mnist_get_data";
 
     let dataset = Mnist::new_test(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
     dataset.data().unwrap();
@@ -406,11 +410,10 @@ fn test_mnist_get_data_mut() {
     let download_dir = "./test_mnist_get_data_mut";
 
     let mut dataset = Mnist::new_test(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
-    // get_data_mut() binarizes the first image in place, with no clone and no
-    // reload.
+    // `get_data_mut` binarizes the first image in place.
     dataset.data().unwrap();
     if let Some(table) = dataset.get_data_mut()
         && let Some(ColumnData::Bytes(values)) = table.column_mut("pixels").map(|c| c.data_mut())
@@ -420,7 +423,7 @@ fn test_mnist_get_data_mut() {
         }
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let pixels = pixels_of(dataset.data().unwrap());
     assert!(
         pixels.row(0).iter().all(|&pixel| pixel <= 1),

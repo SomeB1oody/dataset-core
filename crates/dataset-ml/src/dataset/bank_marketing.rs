@@ -62,7 +62,7 @@ const BANK_SOURCE_FILENAME: &str = "bank-full.csv";
 /// The name of the final cached Bank Marketing dataset file.
 const BANK_FILENAME: &str = "bank_marketing.csv";
 
-/// The SHA256 hash of the cached Bank Marketing dataset file (`bank-full.csv`).
+/// The SHA-256 hash of the cached Bank Marketing dataset file (`bank-full.csv`).
 const BANK_SHA256: &str = "d1513ec63b385506f7cfce9f2c5caa9fe99e7ba4e8c3fa264b3aaf0f849ed32d";
 
 /// The name of the dataset.
@@ -110,72 +110,66 @@ const NUMERIC_COLUMNS: [(usize, &str); N_NUMERIC_FEATURES] = [
     (14, "previous"),
 ];
 
-/// A struct that represents the Bank Marketing dataset with lazy loading.
+/// Loader for the Bank Marketing dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the
-/// first load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::bank_marketing)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// The Bank Marketing dataset records direct marketing campaigns (phone calls) of a
-/// Portuguese banking institution. The classification goal is to predict whether a
-/// client will subscribe to a term deposit (`y`) from 16 client, contact, and campaign
-/// attributes. It is a standard benchmark for mixed categorical/numeric, heavily
-/// imbalanced binary classification.
+/// The dataset records telephone marketing campaigns from a Portuguese bank. The task is to
+/// predict whether a client subscribes to a term deposit (`y`). The 16 client, contact, and
+/// campaign attributes include categorical and numeric features. The 2 classes have substantially
+/// different sample counts.
 ///
-/// # Columns
+/// ## Columns
 ///
-/// | Name        | Type      | Description                                     |
-/// |-------------|-----------|--------------------------------------------------|
-/// | `age`       | `Numeric` | age in years                                    |
-/// | `job`       | `String`  | job type                                        |
-/// | `marital`   | `String`  | `married`, `single`, or `divorced`              |
-/// | `education` | `String`  | education level                                 |
-/// | `default`   | `String`  | `yes` if the client has credit in default       |
-/// | `balance`   | `Numeric` | average yearly balance in EUR, can be negative  |
-/// | `housing`   | `String`  | `yes` if the client has a housing loan          |
-/// | `loan`      | `String`  | `yes` if the client has a personal loan         |
-/// | `contact`   | `String`  | contact communication type                      |
-/// | `day`       | `Numeric` | day of the month of the last contact            |
-/// | `month`     | `String`  | month of the last contact, such as `may`        |
-/// | `duration`  | `Numeric` | duration of the last contact in seconds         |
-/// | `campaign`  | `Numeric` | contacts made during this campaign              |
-/// | `pdays`     | `Numeric` | days since the last contact of a previous campaign, `-1` for none |
-/// | `previous`  | `Numeric` | contacts made before this campaign              |
-/// | `poutcome`  | `String`  | outcome of the previous campaign                |
-/// | `y`         | `String`  | `yes` or `no`, the term deposit subscription    |
+/// | Name        | Type      | Description                                                          |
+/// | ----------- | --------- | -------------------------------------------------------------------- |
+/// | `age`       | `Numeric` | age in years                                                         |
+/// | `job`       | `String`  | job type                                                             |
+/// | `marital`   | `String`  | `married`, `single`, or `divorced`                                   |
+/// | `education` | `String`  | education level                                                      |
+/// | `default`   | `String`  | `yes` if the client has credit in default                            |
+/// | `balance`   | `Numeric` | average yearly balance in EUR, can be negative                       |
+/// | `housing`   | `String`  | `yes` if the client has a housing loan                               |
+/// | `loan`      | `String`  | `yes` if the client has a personal loan                              |
+/// | `contact`   | `String`  | type of contact, such as `telephone`                                 |
+/// | `day`       | `Numeric` | day of the month of the last contact                                 |
+/// | `month`     | `String`  | month of the last contact, such as `may`                             |
+/// | `duration`  | `Numeric` | duration of the last contact in seconds                              |
+/// | `campaign`  | `Numeric` | contacts with this client in the current campaign                    |
+/// | `pdays`     | `Numeric` | days since the last contact in a previous campaign, or `-1` for none |
+/// | `previous`  | `Numeric` | contacts with this client before the current campaign                |
+/// | `poutcome`  | `String`  | outcome of the previous campaign                                     |
+/// | `y`         | `String`  | `yes` or `no`, the term deposit subscription                         |
 ///
-/// The columns keep the source column order. The source designates the 16
-/// attributes as the inputs ([`BankMarketing::FEATURE_NAMES`]) and `y` as the
-/// label ([`BankMarketing::TARGET`]).
+/// The table keeps the source column order. [`Self::FEATURE_NAMES`] lists all 16 inputs.
+/// [`Self::TARGET`] names the term deposit label.
 ///
-/// Missing values:
-/// - Some categorical columns (`job`, `education`, `contact`, `poutcome`) use the
-///   literal label `unknown`. This loader keeps `unknown` **verbatim** as a category
-///   value, unlike loaders that map a missing token to an empty string. `unknown` is
-///   a documented level: for `poutcome`, it means there was no previous campaign
-///   contact. This is useful information, not a missing value.
-/// - The numeric columns have no missing value. `pdays = -1` encodes "not
-///   previously contacted".
+/// ## Partition
 ///
-/// See more information at <https://archive.ics.uci.edu/dataset/222/bank+marketing>.
+/// The loader reads all 45,211 records from `bank-full.csv`.
 ///
-/// # Citation
+/// ## Missing Values
 ///
-/// Moro, S., Rita, P. & Cortez, P. (2012). Bank Marketing \[Dataset\]. UCI Machine
-/// Learning Repository. <https://doi.org/10.24432/C5K306>
+/// The loader keeps `unknown` as a category in `job`, `education`, `contact`, and `poutcome`.
+/// The numeric columns have no missing values. A `pdays` value of `-1` means that the client had no
+/// contact in a previous campaign.
 ///
-/// # Thread Safety
+/// See the [source dataset](https://archive.ics.uci.edu/dataset/222/bank+marketing).
 ///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
+/// ## Citation
 ///
-/// # Example
+/// Moro, S., Rita, P., and Cortez, P. (2012). Bank Marketing.
+/// UCI Machine Learning Repository. <https://doi.org/10.24432/C5K306>
+///
+/// # Examples
+///
 /// ```no_run
 /// use dataset_ml::BankMarketing;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./bank_marketing";
 ///
 /// let mut dataset = BankMarketing::new(download_dir);
@@ -184,8 +178,6 @@ const NUMERIC_COLUMNS: [(usize, &str); N_NUMERIC_FEATURES] = [
 /// assert_eq!(table.n_samples(), 45211);
 /// assert_eq!(table.n_columns(), 17);
 ///
-/// // The 16 features mix types, so `numeric_matrix(&BankMarketing::FEATURE_NAMES)`
-/// // fails. Name the seven numeric features instead.
 /// let numeric = table
 ///     .numeric_matrix(&[
 ///         "age", "balance", "day", "duration", "campaign", "pdays", "previous",
@@ -193,14 +185,11 @@ const NUMERIC_COLUMNS: [(usize, &str); N_NUMERIC_FEATURES] = [
 ///     .unwrap();
 /// assert_eq!(numeric.shape(), &[45211, 7]);
 ///
-/// // Reach one column by name.
 /// let age = table.column("age").unwrap().as_numeric().unwrap();
 /// assert_eq!(age.len(), 45211);
 /// let y = table.column(BankMarketing::TARGET).unwrap().as_string().unwrap();
 /// assert_eq!(y.len(), 45211);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("age") {
 ///         if let dataset_ml::ColumnData::Numeric(values) = column.data_mut() {
@@ -210,18 +199,15 @@ const NUMERIC_COLUMNS: [(usize, &str); N_NUMERIC_FEATURES] = [
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 45211);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 45211);
 /// ```
 #[derive(Debug)]
 pub struct BankMarketing {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -250,9 +236,6 @@ impl BankMarketing {
     pub const TARGET: &'static str = "y";
 
     /// Create a new BankMarketing instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -309,7 +292,7 @@ impl BankMarketing {
 
         for (idx, result) in rdr.records().enumerate() {
             let record = result.map_err(|e| DatasetError::csv_read_error(BANK_DATASET_NAME, e))?;
-            let line_num = idx + 2; // +1 for the header, +1 for 1-based lines
+            let line_num = idx + 2; // Count records from 1 and include the header.
 
             // Skip blank lines, such as a trailing newline at the end of the file.
             if record.iter().all(|f| f.is_empty()) {
@@ -378,68 +361,64 @@ impl BankMarketing {
         )
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 45,211 samples and 17
-    ///   columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File extraction or I/O operations fail
-    /// - Data format is invalid (wrong number of columns, unparseable values)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`BankMarketing::data`], this method never runs the loader. If the
-    /// data has not loaded yet, it returns `None` instead of downloading and
-    /// parsing it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`BankMarketing::data`] or
-    /// [`BankMarketing::get_data`] see them.
-    ///
-    /// Like [`BankMarketing::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`BankMarketing::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 45,211 samples and 17 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -448,19 +427,24 @@ impl BankMarketing {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 45,211 samples and 17 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

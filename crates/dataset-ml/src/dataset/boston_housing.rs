@@ -15,7 +15,7 @@
 //! | `NOX`     | `Numeric` | nitric oxides concentration in parts per 10 million                     |
 //! | `RM`      | `Numeric` | average number of rooms per dwelling                                    |
 //! | `AGE`     | `Numeric` | proportion of owner-occupied units built before 1940                    |
-//! | `DIS`     | `Numeric` | weighted distances to five Boston employment centers                    |
+//! | `DIS`     | `Numeric` | weighted distances to 5 Boston employment centers                    |
 //! | `RAD`     | `Numeric` | index of accessibility to radial highways                               |
 //! | `TAX`     | `Numeric` | full-value property-tax rate per $10,000                                |
 //! | `PTRATIO` | `Numeric` | pupil-teacher ratio by town                                             |
@@ -49,7 +49,7 @@ const BOSTON_HOUSING_DATA_URL: &str =
 /// The name of the file inside the extracted folder
 const BOSTON_HOUSING_FILENAME: &str = "BostonHousing.csv";
 
-/// The SHA256 hash of the dataset file
+/// The SHA-256 hash of the dataset file
 const BOSTON_HOUSING_SHA256: &str =
     "ab16ba38fbbbbcc69fe930aab1293104f1442c8279c130d9eba03dd864bef675";
 
@@ -59,81 +59,82 @@ const BOSTON_HOUSING_DATASET_NAME: &str = "boston_housing";
 /// Number of samples.
 const N_SAMPLES: usize = 506;
 
-/// One CSV record of the Boston Housing dataset: 13 `f64` feature columns
-/// followed by the `medv` target.
-///
-/// The struct declares its fields in CSV column order. The loader disables
-/// csv's header handling, so csv deserializes the fields **positionally**.
-/// This design makes the struct independent of the exact header spelling.
+/// A Boston Housing record in the source column order.
 #[derive(Deserialize)]
 struct BostonHousingRecord {
+    /// Per capita crime rate.
     crim: f64,
+    /// Share of land zoned for large residential lots.
     zn: f64,
+    /// Share of non-retail business acres.
     indus: f64,
+    /// Indicator for a tract on the Charles River.
     chas: f64,
+    /// Nitric oxide concentration.
     nox: f64,
+    /// Average number of rooms per dwelling.
     rm: f64,
+    /// Share of owner-occupied units built before 1940.
     age: f64,
+    /// Weighted distance to 5 employment centers.
     dis: f64,
+    /// Index of access to radial highways.
     rad: f64,
+    /// Property tax rate per $10,000.
     tax: f64,
+    /// Pupil-to-teacher ratio.
     ptratio: f64,
+    /// Source transformation of the proportion of Black residents.
     b: f64,
+    /// Source percentage of residents of lower socioeconomic status.
     lstat: f64,
+    /// Median owner-occupied home value in units of $1,000.
     medv: f64,
 }
 
-/// A struct that represents the Boston Housing dataset with lazy loading.
+/// Loader for the Boston Housing dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::boston_housing)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// The U.S. Census Service collected the information behind the Boston Housing
-/// dataset. It describes housing in the Boston, MA area.
+/// The dataset describes housing in the Boston area of Massachusetts. It includes information from
+/// the United States Census. The regression target is the median value of owner-occupied homes.
 ///
-/// # Columns
+/// ## Columns
 ///
-/// | Name      | Type      | Description                                                             |
-/// |-----------|-----------|---------------------------------------------------------------------------|
-/// | `CRIM`    | `Numeric` | per capita crime rate by town                                           |
-/// | `ZN`      | `Numeric` | proportion of residential land zoned for lots over 25,000 sq.ft.        |
-/// | `INDUS`   | `Numeric` | proportion of non-retail business acres per town                        |
-/// | `CHAS`    | `Numeric` | Charles River dummy variable, 1 if the tract bounds the river, else 0   |
-/// | `NOX`     | `Numeric` | nitric oxides concentration in parts per 10 million                     |
-/// | `RM`      | `Numeric` | average number of rooms per dwelling                                    |
-/// | `AGE`     | `Numeric` | proportion of owner-occupied units built before 1940                    |
-/// | `DIS`     | `Numeric` | weighted distances to five Boston employment centers                    |
-/// | `RAD`     | `Numeric` | index of accessibility to radial highways                               |
-/// | `TAX`     | `Numeric` | full-value property-tax rate per $10,000                                |
-/// | `PTRATIO` | `Numeric` | pupil-teacher ratio by town                                             |
-/// | `B`       | `Numeric` | 1000(Bk - 0.63)^2 where Bk is the proportion of Black residents by town |
-/// | `LSTAT`   | `Numeric` | percentage of lower-status population                                   |
-/// | `MEDV`    | `Numeric` | median value of owner-occupied homes in $1000s                          |
+/// | Name      | Type      | Description                                                                     |
+/// | --------- | --------- | ------------------------------------------------------------------------------- |
+/// | `CRIM`    | `Numeric` | per capita crime rate by town                                                   |
+/// | `ZN`      | `Numeric` | proportion of residential land zoned for lots over 25,000 square feet           |
+/// | `INDUS`   | `Numeric` | proportion of non-retail business acres per town                                |
+/// | `CHAS`    | `Numeric` | `1` if the tract borders the Charles River, or `0`                              |
+/// | `NOX`     | `Numeric` | nitrogen oxide concentration in parts per 10 million                            |
+/// | `RM`      | `Numeric` | average number of rooms per dwelling                                            |
+/// | `AGE`     | `Numeric` | proportion of owner-occupied units built before 1940                            |
+/// | `DIS`     | `Numeric` | weighted distances to 5 employment centers in Boston                            |
+/// | `RAD`     | `Numeric` | index of accessibility to radial highways                                       |
+/// | `TAX`     | `Numeric` | full-value property-tax rate per $10,000                                        |
+/// | `PTRATIO` | `Numeric` | pupil-teacher ratio by town                                                     |
+/// | `B`       | `Numeric` | `1000 * (Bk - 0.63)^2`, where `Bk` is the proportion of Black residents by town |
+/// | `LSTAT`   | `Numeric` | percentage of lower-status population                                           |
+/// | `MEDV`    | `Numeric` | median value of owner-occupied homes in units of $1,000                         |
 ///
-/// The source designates the first 13 columns as the inputs
-/// ([`BostonHousing::FEATURE_NAMES`]) and `MEDV` as the label
-/// ([`BostonHousing::TARGET`]).
+/// [`Self::FEATURE_NAMES`] lists the first 13 columns. [`Self::TARGET`] names `MEDV`.
 ///
-/// # Citation
+/// ## Citation
 ///
-/// D. Harrison and D. L. Rubinfeld, "Hedonic prices and the demand for clean
-/// air," Journal of Environmental Economics and Management, vol. 5, no. 1,
-/// pp. 81–102, 1978. Dataset via UCI Machine Learning Repository,
-/// <https://doi.org/10.24432/C5C88K>.
+/// Harrison, D., and Rubinfeld, D. L. (1978). "Hedonic housing prices and the demand for clean air."
+/// *Journal of Environmental Economics and Management*, 5(1), 81-102.
+/// <https://hdl.handle.net/2027.42/22636>
 ///
-/// # Thread Safety
+/// # Examples
 ///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::BostonHousing;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./boston_housing";
 ///
 /// let mut dataset = BostonHousing::new(download_dir);
@@ -142,16 +143,12 @@ struct BostonHousingRecord {
 /// assert_eq!(table.n_samples(), 506);
 /// assert_eq!(table.n_columns(), 14);
 ///
-/// // Ask for the feature matrix when you want it.
 /// let features = table.numeric_matrix(&BostonHousing::FEATURE_NAMES).unwrap();
 /// assert_eq!(features.shape(), &[506, 13]);
 ///
-/// // Reach one column by name.
 /// let medv = table.column(BostonHousing::TARGET).unwrap().as_numeric().unwrap();
 /// assert_eq!(medv.len(), 506);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("CRIM") {
 ///         if let dataset_ml::ColumnData::Numeric(values) = column.data_mut() {
@@ -161,18 +158,15 @@ struct BostonHousingRecord {
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 506);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 506);
 /// ```
 #[derive(Debug)]
 pub struct BostonHousing {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -187,9 +181,6 @@ impl BostonHousing {
     pub const TARGET: &'static str = "MEDV";
 
     /// Create a new BostonHousing instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -320,67 +311,62 @@ impl BostonHousing {
         )
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 506 samples and 14 columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File I/O operations fail
-    /// - Data format is invalid (wrong number of columns, unparseable values)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`BostonHousing::data`], this method never runs the loader. If the
-    /// data has not loaded yet, it returns `None` instead of downloading and
-    /// parsing it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`BostonHousing::data`] or
-    /// [`BostonHousing::get_data`] see them.
-    ///
-    /// Like [`BostonHousing::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`BostonHousing::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 506 samples and 14 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -389,19 +375,23 @@ impl BostonHousing {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 506 samples and 14 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

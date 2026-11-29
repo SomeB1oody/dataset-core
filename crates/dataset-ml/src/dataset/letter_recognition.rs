@@ -5,7 +5,7 @@
 //! distortion of each produces 20,000 unique stimuli. The dataset reduces each
 //! stimulus to 16 primitive numerical attributes: statistical moments and edge
 //! counts. It scales each attribute to an integer value in the range `0..=15`.
-//! The task is to identify which capital letter (`A`–`Z`) a display shows.
+//! The task is to identify which capital letter (`A` to `Z`) a display shows.
 //!
 //! **Columns (17):** the source puts the letter first, then the 16 attributes.
 //!
@@ -31,10 +31,10 @@
 //!
 //! The source designates the 16 attributes as the inputs
 //! ([`LetterRecognition::FEATURE_NAMES`](crate::LetterRecognition::FEATURE_NAMES)) and `lettr` as the label
-//! ([`LetterRecognition::TARGET`](crate::LetterRecognition::TARGET)). The `lettr` column holds one capital letter
+//! ([`LetterRecognition::TARGET`](crate::LetterRecognition::TARGET)). The `lettr` column holds 1 capital letter
 //! per sample, as a one-character string.
 //!
-//! **Samples:** 20,000 total (about 734–813 per letter class)
+//! **Samples:** 20,000 total (about 734 to 813 per letter class)
 //! **Application:** Multi-class classification / character recognition
 //!
 //! **Missing values:** none.
@@ -71,7 +71,7 @@ const LETTER_RECOGNITION_SOURCE_FILENAME: &str = "letter-recognition.data";
 /// The name of the final cached Letter Recognition dataset file.
 const LETTER_RECOGNITION_FILENAME: &str = "letter_recognition.csv";
 
-/// The SHA256 hash of the Letter Recognition dataset file (`letter-recognition.data`).
+/// The SHA-256 hash of the Letter Recognition dataset file (`letter-recognition.data`).
 const LETTER_RECOGNITION_SHA256: &str =
     "2b89f3602cf768d3c8355267d2f13f2417809e101fc2b5ceee10db19a60de6e2";
 
@@ -90,73 +90,58 @@ const N_COLUMNS: usize = N_FEATURES + 1;
 /// Source column index of the label (`lettr`). The label is the **first** column.
 const LABEL_COLUMN: usize = 0;
 
-/// A struct that represents the Letter Recognition dataset with lazy loading.
+/// Loader for the Letter Recognition dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::letter_recognition)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// The goal is to identify each of many black-and-white rectangular pixel
-/// displays as one of the 26 capital letters in the English alphabet. The
-/// character images use 20 different fonts. Random distortion of each letter
-/// within these fonts produces a file of 20,000 unique stimuli. A conversion
-/// step turns each stimulus into 16 primitive numerical attributes (statistical
-/// moments and edge counts). It scales the attributes to fit a range of integer
-/// values from `0` through `15`.
+/// The task is to identify each black-and-white image as 1 of the 26 capital letters of the
+/// English alphabet. The source distorts letters from 20 fonts to produce 20,000 images. It
+/// converts each image to 16 numeric attributes, including statistical moments and edge counts.
+/// The attributes use integers from `0` to `15`.
 ///
-/// # Columns
+/// ## Columns
 ///
-/// The source puts the letter first, then the 16 attributes.
+/// | Name | Type | Description |
+/// |------|------|-------------|
+/// | `lettr` | `String` | the capital letter, `A` through `Z` |
+/// | `x-box` | `Numeric` | horizontal position of box (`0..=15`) |
+/// | `y-box` | `Numeric` | vertical position of box (`0..=15`) |
+/// | `width` | `Numeric` | width of box (`0..=15`) |
+/// | `high` | `Numeric` | height of box (`0..=15`) |
+/// | `onpix` | `Numeric` | total number of "on" pixels (`0..=15`) |
+/// | `x-bar` | `Numeric` | mean x of "on" pixels in box (`0..=15`) |
+/// | `y-bar` | `Numeric` | mean y of "on" pixels in box (`0..=15`) |
+/// | `x2bar` | `Numeric` | mean x variance (`0..=15`) |
+/// | `y2bar` | `Numeric` | mean y variance (`0..=15`) |
+/// | `xybar` | `Numeric` | mean x y correlation (`0..=15`) |
+/// | `x2ybr` | `Numeric` | mean of x * x * y (`0..=15`) |
+/// | `xy2br` | `Numeric` | mean of x * y * y (`0..=15`) |
+/// | `x-ege` | `Numeric` | mean edge count left to right (`0..=15`) |
+/// | `xegvy` | `Numeric` | correlation of `x-ege` with y (`0..=15`) |
+/// | `y-ege` | `Numeric` | mean edge count bottom to top (`0..=15`) |
+/// | `yegvx` | `Numeric` | correlation of `y-ege` with x (`0..=15`) |
 ///
-/// | Name    | Type      | Description                          |
-/// |---------|-----------|----------------------------------------|
-/// | `lettr` | `String`  | the capital letter, `A` through `Z`  |
-/// | `x-box` | `Numeric` | horizontal position of box (`0..=15`)|
-/// | `y-box` | `Numeric` | vertical position of box (`0..=15`)  |
-/// | `width` | `Numeric` | width of box (`0..=15`)              |
-/// | `high`  | `Numeric` | height of box (`0..=15`)             |
-/// | `onpix` | `Numeric` | total number of "on" pixels (`0..=15`)|
-/// | `x-bar` | `Numeric` | mean x of "on" pixels in box (`0..=15`)|
-/// | `y-bar` | `Numeric` | mean y of "on" pixels in box (`0..=15`)|
-/// | `x2bar` | `Numeric` | mean x variance (`0..=15`)           |
-/// | `y2bar` | `Numeric` | mean y variance (`0..=15`)           |
-/// | `xybar` | `Numeric` | mean x y correlation (`0..=15`)      |
-/// | `x2ybr` | `Numeric` | mean of x * x * y (`0..=15`)         |
-/// | `xy2br` | `Numeric` | mean of x * y * y (`0..=15`)         |
-/// | `x-ege` | `Numeric` | mean edge count left to right (`0..=15`)|
-/// | `xegvy` | `Numeric` | correlation of `x-ege` with y (`0..=15`)|
-/// | `y-ege` | `Numeric` | mean edge count bottom to top (`0..=15`)|
-/// | `yegvx` | `Numeric` | correlation of `y-ege` with x (`0..=15`)|
+/// The source puts the letter before the 16 attributes.
+/// [`LetterRecognition::FEATURE_NAMES`] names the attributes. [`LetterRecognition::TARGET`] names
+/// the letter.
+/// The `lettr` column holds a 1-character string. To get a `class` index, subtract the byte value
+/// of `A` from the byte value of the letter.
+/// The dataset has no missing values.
 ///
-/// The source designates the 16 attributes as the inputs
-/// ([`LetterRecognition::FEATURE_NAMES`]) and `lettr` as the label
-/// ([`LetterRecognition::TARGET`]).
+/// ## Citation
 ///
-/// The `lettr` column holds one capital letter per sample, as a one-character
-/// string. To get a class index, use `(letter.as_bytes()[0] - b'A') as usize`.
+/// D. Slate. "Letter Recognition." UCI Machine Learning Repository.
+/// <https://doi.org/10.24432/C5ZP40>
 ///
-/// Missing values: none.
+/// # Examples
 ///
-/// See more information at
-/// <https://archive.ics.uci.edu/dataset/59/letter+recognition>
-///
-/// # Citation
-///
-/// D. Slate. "Letter Recognition," UCI Machine Learning Repository, \[Online\].
-/// Available: <https://doi.org/10.24432/C5ZP40>
-///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::LetterRecognition;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./letter_recognition";
 ///
 /// let mut dataset = LetterRecognition::new(download_dir);
@@ -165,16 +150,12 @@ const LABEL_COLUMN: usize = 0;
 /// assert_eq!(table.n_samples(), 20000);
 /// assert_eq!(table.n_columns(), 17);
 ///
-/// // Ask for the feature matrix when you want it.
 /// let features = table.numeric_matrix(&LetterRecognition::FEATURE_NAMES).unwrap();
 /// assert_eq!(features.shape(), &[20000, 16]);
 ///
-/// // Reach one column by name.
 /// let lettr = table.column(LetterRecognition::TARGET).unwrap().as_string().unwrap();
 /// assert_eq!(lettr.len(), 20000);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("x-box") {
 ///         if let dataset_ml::ColumnData::Numeric(values) = column.data_mut() {
@@ -184,18 +165,15 @@ const LABEL_COLUMN: usize = 0;
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 20000);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 20000);
 /// ```
 #[derive(Debug)]
 pub struct LetterRecognition {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -210,9 +188,6 @@ impl LetterRecognition {
     pub const TARGET: &'static str = "lettr";
 
     /// Create a new LetterRecognition instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -248,8 +223,7 @@ impl LetterRecognition {
             },
         )?;
 
-        // `letter-recognition.data` is a headerless comma-separated file: every line
-        // is a record of the letter label followed by its 16 integer attributes.
+        // The CSV file has no header. The letter label comes before its 16 integer attributes.
         let file = File::open(&file_path)?;
         let mut rdr = ReaderBuilder::new().has_headers(false).from_reader(file);
 
@@ -261,7 +235,7 @@ impl LetterRecognition {
         for (idx, result) in rdr.records().enumerate() {
             let record = result
                 .map_err(|e| DatasetError::csv_read_error(LETTER_RECOGNITION_DATASET_NAME, e))?;
-            let line_num = idx + 1; // headerless file, lines are 1-indexed
+            let line_num = idx + 1; // Count records from 1.
 
             if record.len() != N_COLUMNS {
                 return Err(DatasetError::invalid_column_count(
@@ -273,7 +247,7 @@ impl LetterRecognition {
             }
 
             // The label is the capital letter itself. The loader keeps it verbatim.
-            // It must be exactly one ASCII character in `A..=Z`.
+            // It must be exactly 1 ASCII character in `A..=Z`.
             let raw_label = record[LABEL_COLUMN].trim();
             let mut label_chars = raw_label.chars();
             let label = match (label_chars.next(), label_chars.next()) {
@@ -318,68 +292,64 @@ impl LetterRecognition {
         Table::new(LETTER_RECOGNITION_DATASET_NAME, columns)
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 20,000 samples and 17
-    ///   columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File extraction or I/O operations fail
-    /// - Data format is invalid (wrong number of columns, unparseable values, or invalid labels)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`LetterRecognition::data`], this method never runs the loader. If
-    /// the data has not loaded yet, it returns `None` instead of downloading and
-    /// parsing it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`LetterRecognition::data`] or
-    /// [`LetterRecognition::get_data`] see them.
-    ///
-    /// Like [`LetterRecognition::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`LetterRecognition::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 20,000 samples and 17 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -388,19 +358,24 @@ impl LetterRecognition {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 20,000 samples and 17 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

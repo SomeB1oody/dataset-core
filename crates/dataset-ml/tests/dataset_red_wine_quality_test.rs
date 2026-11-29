@@ -1,5 +1,11 @@
+//! Integration tests for the Red Wine Quality dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -29,8 +35,8 @@ const COLUMN_NAMES: [&str; 12] = [
     "quality",
 ];
 
-/// Assert the column layout the documentation claims: 12 numeric columns in
-/// source order, 11 features and one target named `quality`.
+/// Check the column layout for 12 numeric columns in source order, 11 features and 1 target named
+/// `quality`.
 fn assert_columns_match_the_docs(table: &Table) {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), 12);
@@ -57,8 +63,7 @@ fn assert_columns_match_the_docs(table: &Table) {
     }
 }
 
-/// Assert the quality target holds whole numbers in the valid score range, and
-/// that the subset holds more than one score.
+/// Check that the target contains integers in the score range. Check that at least 2 scores occur.
 fn assert_quality_scores(table: &Table) {
     let targets = table.column("quality").unwrap().as_numeric().unwrap();
     assert_eq!(targets.len(), N_SAMPLES);
@@ -89,7 +94,7 @@ fn assert_quality_scores(table: &Table) {
 
 #[test]
 fn test_load_red_wine_quality() {
-    let download_dir = "./test_load_red_wine_quality"; // if this directory does not exist, the code creates it
+    let download_dir = "./test_load_red_wine_quality"; // The loader creates the directory if necessary.
 
     let dataset = RedWineQuality::new(download_dir);
     let table = dataset.data().unwrap();
@@ -195,12 +200,12 @@ fn test_red_wine_quality_into_data() {
 
     let dataset = RedWineQuality::new(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // into_data() consumed `dataset`. The table is now fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_columns_match_the_docs(&table);
     assert_quality_scores(&table);
 
-    // Owned data allows direct mutation and needs no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Numeric(values)) =
         table.column_mut("fixed acidity").map(|c| c.data_mut())
     {
@@ -224,8 +229,7 @@ fn test_red_wine_quality_take_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), 12);
 
-    // After take_data, the instance resets to unloaded but stays usable. The next
-    // access reloads it from the cached file and yields the same layout.
+    // `take_data` clears the in-memory table. The next load uses the cached file.
     let reloaded = dataset.data().unwrap();
     assert_eq!(reloaded.n_samples(), N_SAMPLES);
     assert_eq!(reloaded.n_columns(), 12);
@@ -238,10 +242,10 @@ fn test_red_wine_quality_get_data() {
     let download_dir = "./test_red_wine_quality_get_data";
 
     let dataset = RedWineQuality::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
-    // After loading, get_data() returns the cached reference.
+    // After a load, `get_data` returns a reference to the cached table.
     dataset.data().unwrap();
     let table = dataset.get_data().unwrap();
     assert_eq!(table.n_samples(), N_SAMPLES);
@@ -255,10 +259,10 @@ fn test_red_wine_quality_get_data_mut() {
     let download_dir = "./test_red_wine_quality_get_data_mut";
 
     let mut dataset = RedWineQuality::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
-    // get_data_mut() mutates the cached column in place, with no clone or reload.
+    // `get_data_mut` mutates the cached column in place.
     dataset.data().unwrap();
     if let Some(table) = dataset.get_data_mut()
         && let Some(ColumnData::Numeric(values)) =
@@ -267,7 +271,7 @@ fn test_red_wine_quality_get_data_mut() {
         values[0] = 99.0;
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(
         table.column("fixed acidity").unwrap().as_numeric().unwrap()[0],

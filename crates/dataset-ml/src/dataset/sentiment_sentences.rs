@@ -1,16 +1,16 @@
 //! Sentiment Labelled Sentences dataset.
 //!
-//! This dataset is a set of 3,000 short sentences from three product and
+//! This dataset is a set of 3,000 short sentences from 3 product and
 //! service review sites (Amazon, IMDb, Yelp). Human annotators hand-labeled
 //! each sentence with a binary sentiment (`positive` or `negative`). Each
-//! sample is one raw sentence. Vectorize the text yourself (bag-of-words,
+//! sample is 1 raw sentence. Vectorize the text yourself (bag-of-words,
 //! TF-IDF, embeddings, and so on) before you use it as model input.
 //!
 //! **Columns (3):**
 //!
 //! | Name     | Type     | Description                          |
 //! |----------|----------|--------------------------------------|
-//! | `text`   | `String` | one raw review sentence              |
+//! | `text`   | `String` | 1 raw review sentence              |
 //! | `source` | `String` | `amazon`, `imdb`, or `yelp`          |
 //! | `label`  | `String` | `positive` (`1`) or `negative` (`0`) |
 //!
@@ -42,24 +42,20 @@ const SENTIMENT_SENTENCES_DATA_URL: &str = "https://archive.ics.uci.edu/ml/machi
 /// The name of the downloaded ZIP archive (inside the temp dir).
 const SENTIMENT_SENTENCES_ZIP_FILENAME: &str = "sentiment_labelled_sentences.zip";
 
-/// The name of the folder inside the ZIP archive that holds the data files
-/// (note the spaces in the upstream directory name).
+/// Name of the folder that contains the data files in the ZIP archive.
 const SENTIMENT_SENTENCES_SUBDIR: &str = "sentiment labelled sentences";
 
-/// The three per-site source files inside the archive, paired with the
-/// `source` value each one carries, in the fixed order the loader combines
-/// them.
+/// Site labels and the 3 associated source files, in the order the loader combines them.
 const SENTIMENT_SENTENCES_SOURCE_FILES: [(&str, &str); 3] = [
     ("amazon", "amazon_cells_labelled.txt"),
     ("imdb", "imdb_labelled.txt"),
     ("yelp", "yelp_labelled.txt"),
 ];
 
-/// The name of the cached Sentiment Labelled Sentences dataset file (the three
-/// per-site files combined, each line prefixed with its `source`).
+/// Name of the combined corpus file in the cache. Each row starts with its site label.
 const SENTIMENT_SENTENCES_FILENAME: &str = "sentiment_sentences.csv";
 
-/// The SHA256 hash of the cached Sentiment Labelled Sentences dataset file (the
+/// The SHA-256 hash of the cached Sentiment Labelled Sentences dataset file (the
 /// combined `source<TAB>sentence<TAB>label` corpus).
 const SENTIMENT_SENTENCES_SHA256: &str =
     "3a6aac64fa37c8075d49678cd73140eaa70a95c984d540ddf93ec7b021e05725";
@@ -82,62 +78,46 @@ const SENTENCE_COLUMN: usize = 1;
 /// Column index of the sentiment label (`0` / `1`).
 const LABEL_COLUMN: usize = 2;
 
-/// A struct that represents the Sentiment Labelled Sentences dataset with lazy
-/// loading.
+/// Loader for the Sentiment Labelled Sentences dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the
-/// first load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::sentiment_sentences)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// The Sentiment Labelled Sentences dataset (Kotzias, Denil, de Freitas & Smyth,
-/// 2015) collects 3,000 sentences from three review sites. It takes 1,000
-/// sentences from each site: Amazon product reviews, IMDb movie reviews, and
-/// Yelp restaurant reviews. Human annotators hand-labeled each sentence
-/// `positive` or `negative` (500 of each per site, so the corpus is perfectly
-/// balanced). It is a compact benchmark for sentence-level sentiment
-/// classification and for studying cross-domain transfer between the three
-/// sources.
+/// Kotzias, Denil, de Freitas, and Smyth (2015) collected 3,000 sentences from 3 review sites. The
+/// dataset contains 1,000 sentences each from Amazon product reviews, IMDb movie reviews, and Yelp
+/// restaurant reviews. Annotators assigned `positive` or `negative` labels. Each site contributes
+/// 500 sentences per label. Use the data for sentence-level sentiment classification or to compare
+/// results across the 3 sources.
 ///
-/// # Columns
+/// ## Columns
 ///
-/// | Name     | Type     | Description                          |
-/// |----------|----------|--------------------------------------|
-/// | `text`   | `String` | one raw review sentence              |
-/// | `source` | `String` | `amazon`, `imdb`, or `yelp`          |
-/// | `label`  | `String` | `positive` (`1`) or `negative` (`0`) |
+/// | Name | Type | Description |
+/// | --- | --- | --- |
+/// | `text` | `String` | 1 raw review sentence |
+/// | `source` | `String` | `amazon`, `imdb`, or `yelp` |
+/// | `label` | `String` | `positive` (source code `1`) or `negative` (source code `0`) |
 ///
-/// The source designates the review text as the input
-/// ([`SentimentSentences::FEATURE_NAMES`]) and the sentiment as the label
-/// ([`SentimentSentences::TARGET`]).
+/// [`Self::FEATURE_NAMES`] lists the review text as input. [`Self::TARGET`] gives the sentiment
+/// label. The table has no missing values.
 ///
-/// Missing values: none.
+/// Convert the sentences to numeric features before use as model input. Use `source` to select
+/// sentences from a specific site or to compare results across sites.
 ///
-/// The `text` column holds whole documents, not numbers. Vectorize the
-/// sentences yourself (bag-of-words, TF-IDF, embeddings, and so on) before you
-/// use them as model input. The `source` column names the review site the
-/// sentence came from. Use it to slice the corpus by domain, or to design
-/// cross-domain experiments.
+/// ## Citation
 ///
-/// See more information at <https://archive.ics.uci.edu/dataset/331/sentiment+labelled+sentences>.
+/// Kotzias, D., Denil, M., de Freitas, N., and Smyth, P. (2015).
+/// "From Group to Individual Labels using Deep Features," KDD.
+/// [Sentiment Labelled Sentences](https://doi.org/10.24432/C57604), UCI Machine Learning
+/// Repository.
 ///
-/// # Citation
+/// # Examples
 ///
-/// Kotzias, D., Denil, M., de Freitas, N. & Smyth, P. (2015). "From Group to
-/// Individual Labels using Deep Features," KDD. Sentiment Labelled Sentences
-/// \[Dataset\]. UCI Machine Learning Repository. <https://doi.org/10.24432/C57604>
-///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::SentimentSentences;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./sentiment_sentences";
 ///
 /// let mut dataset = SentimentSentences::new(download_dir);
@@ -146,7 +126,6 @@ const LABEL_COLUMN: usize = 2;
 /// assert_eq!(table.n_samples(), 3000);
 /// assert_eq!(table.n_columns(), 3);
 ///
-/// // Reach one column by name.
 /// let texts = table.column(SentimentSentences::FEATURE_NAMES[0]).unwrap().as_string().unwrap();
 /// assert_eq!(texts.len(), 3000);
 /// let sources = table.column("source").unwrap().as_string().unwrap();
@@ -154,8 +133,6 @@ const LABEL_COLUMN: usize = 2;
 /// let labels = table.column(SentimentSentences::TARGET).unwrap().as_string().unwrap();
 /// assert_eq!(labels[0], "negative");
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("text") {
 ///         if let dataset_ml::ColumnData::String(values) = column.data_mut() {
@@ -165,18 +142,15 @@ const LABEL_COLUMN: usize = 2;
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 3000);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 3000);
 /// ```
 #[derive(Debug)]
 pub struct SentimentSentences {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -188,9 +162,6 @@ impl SentimentSentences {
     pub const TARGET: &'static str = "label";
 
     /// Create a new SentimentSentences instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -210,7 +181,7 @@ impl SentimentSentences {
         // Each source file holds only `sentence<TAB>label`. The filename is
         // the only place that names the site, so the loader prepends a
         // `source` column, producing `source<TAB>sentence<TAB>label` lines.
-        // One pinned SHA-256 covers the combined file, cached as
+        // 1 pinned SHA-256 covers the combined file, cached as
         // `sentiment_sentences.csv`.
         let file_path = acquire_dataset(
             dir,
@@ -226,7 +197,7 @@ impl SentimentSentences {
                 )?;
                 unzip(&temp_path.join(SENTIMENT_SENTENCES_ZIP_FILENAME), temp_path)?;
 
-                // The three data files live inside a folder whose name contains
+                // The 3 data files live inside a folder whose name contains
                 // spaces. Writing explicit `\t`/`\n` bytes keeps the combined
                 // file's SHA-256 stable across platforms.
                 let src_dir = temp_path.join(SENTIMENT_SENTENCES_SUBDIR);
@@ -270,7 +241,7 @@ impl SentimentSentences {
                 .map_err(|e| DatasetError::csv_read_error(SENTIMENT_SENTENCES_DATASET_NAME, e))?;
             let line_num = idx + 1;
 
-            // Skip blank lines defensively (e.g. a trailing newline).
+            // Skip blank lines defensively (for example a trailing newline).
             if record.iter().all(|f| f.is_empty()) {
                 continue;
             }
@@ -332,69 +303,64 @@ impl SentimentSentences {
         )
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 3,000 samples and 3 columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File extraction or I/O operations fail
-    /// - Data format is invalid (wrong number of columns, or an invalid source
-    ///   or label)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`SentimentSentences::data`], this method never runs the loader.
-    /// If the data has not loaded yet, it returns `None` instead of downloading
-    /// and parsing it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`SentimentSentences::data`] or
-    /// [`SentimentSentences::get_data`] see them.
-    ///
-    /// Like [`SentimentSentences::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`SentimentSentences::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 3,000 samples and 3 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file extraction, I/O,
-    /// or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -403,20 +369,24 @@ impl SentimentSentences {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 3,000 samples and 3 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file extraction, I/O,
-    /// or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

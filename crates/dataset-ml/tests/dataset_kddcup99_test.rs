@@ -1,5 +1,12 @@
+//! Integration tests for the KDD Cup 1999 dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! They also check the dataset subsets.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -10,7 +17,7 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// SHA256 of the cached (decompressed) 10% subset file (`kddcup99_10_percent.csv`).
+/// SHA-256 of the cached (decompressed) 10% subset file (`kddcup99_10_percent.csv`).
 const KDDCUP99_10_PERCENT_SHA256: &str =
     "f8c8267ebcd9c0ed1fd7d6277fe5bfff8732e9b7db8e61b873542b2a534b6f9a";
 
@@ -69,8 +76,8 @@ const COLUMN_SCHEMA: [(&str, &str); 42] = [
     ("label", "string"),
 ];
 
-/// Assert that the column names and types match the documented table, and that
-/// the named constants agree with the source column order.
+/// Check the column names and types against the documented table. Check the loader constants
+/// against the source column order.
 fn assert_kddcup99_schema(table: &Table) {
     assert_eq!(table.n_columns(), COLUMN_SCHEMA.len());
     for (column, &(name, kind)) in table.columns().iter().zip(COLUMN_SCHEMA.iter()) {
@@ -82,8 +89,7 @@ fn assert_kddcup99_schema(table: &Table) {
         );
     }
 
-    // The named constants agree with the source column order: the 41 features,
-    // then the label, account for exactly the 42 documented columns.
+    // The loader constants list the 41 features and the label in source column order.
     let column_names: Vec<&str> = COLUMN_SCHEMA.iter().map(|&(name, _)| name).collect();
     assert_eq!(Kddcup99::FEATURE_NAMES.len(), 41);
     assert_eq!(&Kddcup99::FEATURE_NAMES[..], &column_names[..41]);
@@ -96,8 +102,7 @@ fn assert_kddcup99_schema(table: &Table) {
         );
     }
 
-    // Three string features and 38 numeric features (`label` is the fourth
-    // string column).
+    // 3 string features and 38 numeric features (`label` is the fourth string column).
     let numeric_count = table
         .columns()
         .iter()
@@ -112,8 +117,8 @@ fn assert_kddcup99_schema(table: &Table) {
     assert_eq!(string_count, 4);
 }
 
-/// Assert the shared cross-partition invariants on a loaded KDD Cup 1999 dataset:
-/// the schema, the 23 trailing-period classes, and per-row column domains.
+/// Check the schema, the 23 class names that end in a period, and the value ranges for either
+/// partition.
 fn assert_kddcup99_semantics(table: &Table, n_samples: usize) {
     assert_eq!(table.n_samples(), n_samples);
     assert_kddcup99_schema(table);
@@ -146,7 +151,7 @@ fn assert_kddcup99_semantics(table: &Table, n_samples: usize) {
     let dst_bytes = table.column("dst_bytes").unwrap().as_numeric().unwrap();
 
     for row in (0..n_samples).step_by(ROW_STRIDE) {
-        // protocol_type is one of the three known protocols.
+        // protocol_type is one of the 3 known protocols.
         assert!(
             valid_protocols.contains(protocol_type[row].as_str()),
             "row {} protocol_type {:?} is not a known protocol",
@@ -183,7 +188,7 @@ fn assert_kddcup99_semantics(table: &Table, n_samples: usize) {
 // Verifies that the default (10% subset) dataset loads with the documented
 // columns, label values, and feature-domain invariants.
 fn test_load_kddcup99() {
-    // If the directory does not exist, the code creates it.
+    // The loader creates the directory if necessary.
     let download_dir = "./test_load_kddcup99";
 
     let dataset = Kddcup99::new(download_dir);
@@ -191,7 +196,7 @@ fn test_load_kddcup99() {
 
     assert_kddcup99_semantics(table, N_SAMPLES_10_PERCENT);
 
-    // Read the three string features individually, by name.
+    // Read the 3 string features individually, by name.
     for name in ["protocol_type", "service", "flag"] {
         let column = table.column(name).unwrap().as_string().unwrap();
         assert_eq!(column.len(), N_SAMPLES_10_PERCENT);
@@ -201,9 +206,8 @@ fn test_load_kddcup99() {
 }
 
 #[test]
-// Verifies that the full set (new_full) loads with the documented columns, label
-// values, and feature-domain invariants. This is large (~743 MB decompressed,
-// several GB parsed) and slow, so it is the only test that exercises the full set.
+// Checks the full dataset for the expected columns, labels, and feature values. The decompressed
+// file takes about 743 MB.
 fn test_load_kddcup99_full() {
     let download_dir = "./test_load_kddcup99_full";
 
@@ -214,8 +218,7 @@ fn test_load_kddcup99_full() {
 }
 
 #[test]
-// Verifies that the two partitions cache to distinct filenames, so a 10% subset
-// and a full set can coexist in the same storage directory.
+// Checks that the 10% subset and the full dataset use different file names in the same directory.
 fn test_kddcup99_partitions_distinct_files() {
     let download_dir = "./test_kddcup99_partitions";
     let download_dir_path = Path::new(download_dir);
@@ -262,8 +265,7 @@ fn test_kddcup99_no_need_download() {
 }
 
 #[test]
-// Verifies that the loader detects a corrupt or fake KDD Cup 1999 data file and
-// overwrites it with the real dataset.
+// Verifies that the loader replaces a corrupt cached file with the dataset.
 fn test_kddcup99_overwrite() {
     let download_dir = "./test_load_kddcup99_overwrite";
     let download_dir_path = Path::new(download_dir);
@@ -300,7 +302,7 @@ fn test_kddcup99_into_data() {
     assert_eq!(table.n_samples(), N_SAMPLES_10_PERCENT);
     assert_eq!(table.n_columns(), 42);
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Numeric(values)) = table.column_mut("duration").map(|c| c.data_mut()) {
         values[0] = 1234.0;
     }
@@ -313,15 +315,15 @@ fn test_kddcup99_into_data() {
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_kddcup99_get_data() {
     let download_dir = "./test_kddcup99_get_data";
 
     let dataset = Kddcup99::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
-    // After loading, get_data() returns the cached reference.
+    // After a load, `get_data` returns a reference to the cached table.
     dataset.data().unwrap();
     let table = dataset.get_data().unwrap();
     assert_eq!(table.n_samples(), N_SAMPLES_10_PERCENT);
@@ -336,7 +338,7 @@ fn test_kddcup99_get_data_mut() {
     let download_dir = "./test_kddcup99_get_data_mut";
 
     let mut dataset = Kddcup99::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
     dataset.data().unwrap();
@@ -347,7 +349,7 @@ fn test_kddcup99_get_data_mut() {
         values[0] = 99.0;
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(
         table.column("duration").unwrap().as_numeric().unwrap()[0],

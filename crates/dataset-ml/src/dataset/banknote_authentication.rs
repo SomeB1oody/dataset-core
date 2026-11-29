@@ -3,8 +3,8 @@
 //! The dataset holds features extracted from images of genuine and forged
 //! banknote-like specimens. Researchers digitized the images with an
 //! industrial camera normally used for print inspection. They then used a
-//! Wavelet Transform tool to derive four continuous statistics from each
-//! image. The task is to predict the class of a specimen from those four
+//! Wavelet Transform tool to derive 4 continuous statistics from each
+//! image. The task is to predict the class of a specimen from those 4
 //! features.
 //!
 //! **Columns (5):**
@@ -19,7 +19,7 @@
 //!
 //! `curtosis` keeps the source's spelling. UCI names the attribute that way.
 //!
-//! The source designates the four statistics as the inputs
+//! The source designates the 4 statistics as the inputs
 //! ([`BanknoteAuthentication::FEATURE_NAMES`](crate::BanknoteAuthentication::FEATURE_NAMES)) and `class` as the label
 //! ([`BanknoteAuthentication::TARGET`](crate::BanknoteAuthentication::TARGET)).
 //!
@@ -61,7 +61,7 @@ const BANKNOTE_AUTHENTICATION_SOURCE_FILENAME: &str = "data_banknote_authenticat
 /// The name of the final cached Banknote Authentication dataset file.
 const BANKNOTE_AUTHENTICATION_FILENAME: &str = "banknote_authentication.csv";
 
-/// The SHA256 hash of the Banknote Authentication dataset file
+/// The SHA-256 hash of the Banknote Authentication dataset file
 /// (`data_banknote_authentication.txt`).
 const BANKNOTE_AUTHENTICATION_SHA256: &str =
     "d0539aaed2139ba7a587b3e34fb345ce503ff7d5d33dbf9912d8e195ce425cb9";
@@ -78,62 +78,49 @@ const N_FEATURES: usize = 4;
 /// The number of columns per CSV record (4 features + 1 label).
 const N_COLUMNS: usize = N_FEATURES + 1;
 
-/// A struct that represents the Banknote Authentication dataset with lazy
-/// loading.
+/// Loader for the Banknote Authentication dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::banknote_authentication)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// Researchers extracted the data from images of genuine and forged
-/// banknote-like specimens. They digitized the images with an industrial
-/// camera normally used for print inspection. This camera produced 400×400
-/// pixel grayscale images at a resolution of about 660 dpi. Researchers then
-/// used a Wavelet Transform tool to extract four continuous statistics from
-/// each image. These statistics are the variance, skewness, curtosis, and
-/// entropy of the transformed image. They cover 1372 specimens.
+/// Researchers used an industrial camera to digitize images of 1,372 genuine or forged
+/// banknote-like specimens. The camera produced grayscale images of 400 x 400 pixels at about 660
+/// dpi. Researchers applied a wavelet transform to each image. The 4 features are the variance,
+/// skewness, curtosis, and entropy of the transformed image.
 ///
-/// # Columns
+/// ## Columns
 ///
 /// | Name       | Type      | Description                               |
-/// |------------|-----------|--------------------------------------------|
-/// | `variance` | `Numeric` | variance of the Wavelet-Transformed image |
-/// | `skewness` | `Numeric` | skewness of the Wavelet-Transformed image |
-/// | `curtosis` | `Numeric` | curtosis of the Wavelet-Transformed image |
+/// | ---------- | --------- | ----------------------------------------- |
+/// | `variance` | `Numeric` | variance of the wavelet-transformed image |
+/// | `skewness` | `Numeric` | skewness of the wavelet-transformed image |
+/// | `curtosis` | `Numeric` | kurtosis of the wavelet-transformed image |
 /// | `entropy`  | `Numeric` | entropy of the image                      |
 /// | `class`    | `Integer` | raw class code, `0` or `1`                |
 ///
-/// `curtosis` keeps the source's spelling. UCI names the attribute that way.
+/// [`Self::FEATURE_NAMES`] lists the 4 statistics. [`Self::TARGET`] names the class code.
+/// The loader keeps the source spelling of `curtosis`. UCI gives no mapping from class codes to
+/// genuine and forged notes.
 ///
-/// The source designates the four statistics as the inputs
-/// ([`BanknoteAuthentication::FEATURE_NAMES`]) and `class` as the label
-/// ([`BanknoteAuthentication::TARGET`]).
+/// ## Missing Values
 ///
-/// UCI does not document which `class` code marks a genuine note and which one
-/// marks a forged note. The loader keeps the code verbatim.
+/// The dataset has no missing values.
 ///
-/// Missing values: none.
+/// See the [source dataset](https://archive.ics.uci.edu/dataset/267/banknote+authentication).
 ///
-/// See more information at
-/// <https://archive.ics.uci.edu/dataset/267/banknote+authentication>.
+/// ## Citation
 ///
-/// # Citation
+/// Lohweg, V. (2013). Banknote Authentication.
+/// UCI Machine Learning Repository. <https://doi.org/10.24432/C55P57>
 ///
-/// V. Lohweg. "Banknote Authentication," UCI Machine Learning Repository,
-/// \[Online\]. Available: <https://doi.org/10.24432/C55P57>
+/// # Examples
 ///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::BanknoteAuthentication;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./banknote_authentication";
 ///
 /// let mut dataset = BanknoteAuthentication::new(download_dir);
@@ -142,16 +129,12 @@ const N_COLUMNS: usize = N_FEATURES + 1;
 /// assert_eq!(table.n_samples(), 1372);
 /// assert_eq!(table.n_columns(), 5);
 ///
-/// // Ask for the feature matrix when you want it.
 /// let features = table.numeric_matrix(&BanknoteAuthentication::FEATURE_NAMES).unwrap();
 /// assert_eq!(features.shape(), &[1372, 4]);
 ///
-/// // Reach one column by name.
 /// let class = table.column(BanknoteAuthentication::TARGET).unwrap().as_integer().unwrap();
 /// assert_eq!(class.len(), 1372);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("variance") {
 ///         if let dataset_ml::ColumnData::Numeric(values) = column.data_mut() {
@@ -161,18 +144,15 @@ const N_COLUMNS: usize = N_FEATURES + 1;
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 1372);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 1372);
 /// ```
 #[derive(Debug)]
 pub struct BanknoteAuthentication {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -185,9 +165,6 @@ impl BanknoteAuthentication {
     pub const TARGET: &'static str = "class";
 
     /// Create a new BanknoteAuthentication instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -224,8 +201,7 @@ impl BanknoteAuthentication {
             },
         )?;
 
-        // The source is plain comma-separated with no header: every line is a
-        // record of 4 numeric features followed by the class code.
+        // The CSV file has no header. Each row ends with the class code.
         let file = File::open(&file_path)?;
         let mut rdr = ReaderBuilder::new().has_headers(false).from_reader(file);
 
@@ -238,9 +214,9 @@ impl BanknoteAuthentication {
             let record = result.map_err(|e| {
                 DatasetError::csv_read_error(BANKNOTE_AUTHENTICATION_DATASET_NAME, e)
             })?;
-            let line_num = idx + 1; // headerless file, lines are 1-indexed
+            let line_num = idx + 1; // Count records from 1.
 
-            // Skip blank lines defensively (e.g. a trailing newline).
+            // Skip blank lines defensively (for example a trailing newline).
             if record.iter().all(|f| f.is_empty()) {
                 continue;
             }
@@ -303,69 +279,64 @@ impl BanknoteAuthentication {
         Table::new(BANKNOTE_AUTHENTICATION_DATASET_NAME, columns)
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 1372 samples and 5 columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File extraction or I/O operations fail
-    /// - Data format is invalid (wrong number of columns, unparseable values, or invalid labels)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`BanknoteAuthentication::data`], this method never runs the
-    /// loader. If the data has not loaded yet, it returns `None` instead of
-    /// downloading and parsing it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to
-    /// [`BanknoteAuthentication::data`] or [`BanknoteAuthentication::get_data`]
-    /// see them.
-    ///
-    /// Like [`BanknoteAuthentication::get_data`], this does **not** trigger
-    /// loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`BanknoteAuthentication::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 1372 samples and 5 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -374,19 +345,24 @@ impl BanknoteAuthentication {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 1372 samples and 5 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

@@ -1,29 +1,24 @@
 //! Optical Recognition of Handwritten Digits dataset.
 //!
-//! This dataset provides the digits data for multi-class classification,
-//! identical to the one bundled with scikit-learn as `load_digits`. Each sample
-//! is an 8×8 image of a handwritten digit, flattened into 64 integer pixel
-//! intensities in the range `0..=16`. The task is to recognize which digit
-//! (`0`–`9`) the image shows.
+//! Each sample contains the 64 pixel values of an 8 x 8 grayscale image.
+//! Pixel values range from 0 to 16. The label gives the digit from 0 to 9.
+//! The loader uses the 1,797 samples in the archive's test partition (`optdigits.tes`).
 //!
-//! This reproduces scikit-learn's `load_digits` output: scikit-learn uses the
-//! **test** partition (`optdigits.tes`) of the UCI archive, which holds exactly
-//! 1797 samples.
 //!
 //! **Columns (65):** the 64 pixels of the image, flattened in row-major order,
 //! then the digit.
 //!
 //! | Name                        | Type      | Description                        |
 //! |-----------------------------|-----------|-------------------------------------|
-//! | `pixel_0_0` … `pixel_0_7`   | `Numeric` | row 0 pixel intensities (`0..=16`) |
-//! | `pixel_1_0` … `pixel_1_7`   | `Numeric` | row 1 pixel intensities (`0..=16`) |
-//! | `pixel_2_0` … `pixel_2_7`   | `Numeric` | row 2 pixel intensities (`0..=16`) |
-//! | `pixel_3_0` … `pixel_3_7`   | `Numeric` | row 3 pixel intensities (`0..=16`) |
-//! | `pixel_4_0` … `pixel_4_7`   | `Numeric` | row 4 pixel intensities (`0..=16`) |
-//! | `pixel_5_0` … `pixel_5_7`   | `Numeric` | row 5 pixel intensities (`0..=16`) |
-//! | `pixel_6_0` … `pixel_6_7`   | `Numeric` | row 6 pixel intensities (`0..=16`) |
-//! | `pixel_7_0` … `pixel_7_7`   | `Numeric` | row 7 pixel intensities (`0..=16`) |
-//! | `digit`                     | `Integer` | the handwritten digit, `0`–`9`     |
+//! | `pixel_0_0` to `pixel_0_7`   | `Numeric` | row 0 pixel intensities (`0..=16`) |
+//! | `pixel_1_0` to `pixel_1_7`   | `Numeric` | row 1 pixel intensities (`0..=16`) |
+//! | `pixel_2_0` to `pixel_2_7`   | `Numeric` | row 2 pixel intensities (`0..=16`) |
+//! | `pixel_3_0` to `pixel_3_7`   | `Numeric` | row 3 pixel intensities (`0..=16`) |
+//! | `pixel_4_0` to `pixel_4_7`   | `Numeric` | row 4 pixel intensities (`0..=16`) |
+//! | `pixel_5_0` to `pixel_5_7`   | `Numeric` | row 5 pixel intensities (`0..=16`) |
+//! | `pixel_6_0` to `pixel_6_7`   | `Numeric` | row 6 pixel intensities (`0..=16`) |
+//! | `pixel_7_0` to `pixel_7_7`   | `Numeric` | row 7 pixel intensities (`0..=16`) |
+//! | `digit`                     | `Integer` | the handwritten digit, `0` to `9`     |
 //!
 //! The source designates the 64 pixel columns as the inputs
 //! ([`Digits::FEATURE_NAMES`](crate::Digits::FEATURE_NAMES)) and `digit` as the label ([`Digits::TARGET`](crate::Digits::TARGET)).
@@ -46,9 +41,7 @@ use std::fs::File;
 
 /// The URL for the Optical Recognition of Handwritten Digits dataset.
 ///
-/// This is the UCI static package. It is a ZIP archive with several files. The
-/// loader uses only the `optdigits.tes` test partition, which matches
-/// scikit-learn.
+/// The loader uses the test partition (`optdigits.tes`) in this ZIP archive.
 ///
 /// # Citation
 ///
@@ -62,82 +55,69 @@ const DIGITS_DATA_URL: &str =
 /// directory.
 const DIGITS_ZIP_FILENAME: &str = "optdigits.zip";
 
-/// The name of the file inside the archive that scikit-learn's `load_digits` uses
-/// (the test partition, 1797 samples).
+/// Name of the test partition in the archive.
 const DIGITS_SOURCE_FILENAME: &str = "optdigits.tes";
 
 /// The name of the final cached Digits dataset file.
 const DIGITS_FILENAME: &str = "digits.csv";
 
-/// The SHA256 hash of the Digits dataset file (`optdigits.tes`).
+/// The SHA-256 hash of the Digits dataset file (`optdigits.tes`).
 const DIGITS_SHA256: &str = "6ebb3d2fee246a4e99363262ddf8a00a3c41bee6014c373ed9d9216ba7f651b8";
 
 /// The name of the dataset
 const DIGITS_DATASET_NAME: &str = "digits";
 
-/// The number of pixel features per sample (an 8×8 image flattened to 64 values).
+/// The number of pixel features per sample (an 8 x 8 image flattened to 64 values).
 const N_FEATURES: usize = 64;
 
 /// The number of columns per CSV record (64 pixels + 1 label).
 const N_COLUMNS: usize = N_FEATURES + 1;
 
-/// A struct that represents the Digits dataset with lazy loading.
+/// Loader for the Digits dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::digits)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// The Optical Recognition of Handwritten Digits dataset contains 8×8 grayscale
-/// images of handwritten digits. The source flattens each image into 64 pixel
-/// intensities in the range `0..=16`. The target is the digit (`0`–`9`) that the
-/// image shows.
+/// The Optical Recognition of Handwritten Digits dataset contains 8 x 8 grayscale images of
+/// handwritten digits. Each record has 64 pixel intensities in the range `0..=16`. The target
+/// gives the digit from `0` to `9`. The loader reads the 1,797 samples in the test partition
+/// (`optdigits.tes`) of the UCI archive.
 ///
-/// This is the same data scikit-learn exposes through `load_digits`: it uses the
-/// test partition (`optdigits.tes`) of the UCI archive, with 1797 samples.
+/// ## Columns
 ///
-/// # Columns
+/// | Name | Type | Description |
+/// |------|------|-------------|
+/// | `pixel_0_0` to `pixel_0_7` | `Numeric` | row 0 pixel intensities (`0..=16`) |
+/// | `pixel_1_0` to `pixel_1_7` | `Numeric` | row 1 pixel intensities (`0..=16`) |
+/// | `pixel_2_0` to `pixel_2_7` | `Numeric` | row 2 pixel intensities (`0..=16`) |
+/// | `pixel_3_0` to `pixel_3_7` | `Numeric` | row 3 pixel intensities (`0..=16`) |
+/// | `pixel_4_0` to `pixel_4_7` | `Numeric` | row 4 pixel intensities (`0..=16`) |
+/// | `pixel_5_0` to `pixel_5_7` | `Numeric` | row 5 pixel intensities (`0..=16`) |
+/// | `pixel_6_0` to `pixel_6_7` | `Numeric` | row 6 pixel intensities (`0..=16`) |
+/// | `pixel_7_0` to `pixel_7_7` | `Numeric` | row 7 pixel intensities (`0..=16`) |
+/// | `digit` | `Integer` | the handwritten digit, `0` to `9` |
 ///
-/// The 64 pixel columns hold the 8×8 image, flattened in row-major order. The
-/// name of the pixel of row `r` and column `c` is `pixel_r_c`.
+/// [`Digits::FEATURE_NAMES`] names the 64 pixel columns. [`Digits::TARGET`] names the digit
+/// label.
+/// The source flattens each image in row-major order. In `pixel_r_c`, `r` is the row and `c` is
+/// the column.
+/// The dataset has no missing values.
 ///
-/// | Name                        | Type      | Description                        |
-/// |-----------------------------|-----------|-------------------------------------|
-/// | `pixel_0_0` … `pixel_0_7`   | `Numeric` | row 0 pixel intensities (`0..=16`) |
-/// | `pixel_1_0` … `pixel_1_7`   | `Numeric` | row 1 pixel intensities (`0..=16`) |
-/// | `pixel_2_0` … `pixel_2_7`   | `Numeric` | row 2 pixel intensities (`0..=16`) |
-/// | `pixel_3_0` … `pixel_3_7`   | `Numeric` | row 3 pixel intensities (`0..=16`) |
-/// | `pixel_4_0` … `pixel_4_7`   | `Numeric` | row 4 pixel intensities (`0..=16`) |
-/// | `pixel_5_0` … `pixel_5_7`   | `Numeric` | row 5 pixel intensities (`0..=16`) |
-/// | `pixel_6_0` … `pixel_6_7`   | `Numeric` | row 6 pixel intensities (`0..=16`) |
-/// | `pixel_7_0` … `pixel_7_7`   | `Numeric` | row 7 pixel intensities (`0..=16`) |
-/// | `digit`                     | `Integer` | the handwritten digit, `0`–`9`     |
+/// ## Citation
 ///
-/// The source designates the 64 pixel columns as the inputs
-/// ([`Digits::FEATURE_NAMES`]) and `digit` as the label ([`Digits::TARGET`]).
+/// E. Alpaydin and C. Kaynak. "Optical Recognition of Handwritten Digits." UCI Machine Learning
+/// Repository.
+/// <https://doi.org/10.24432/C50P49>
 ///
-/// Missing values: none.
+/// # Examples
 ///
-/// See more information at
-/// <https://archive.ics.uci.edu/dataset/80/optical+recognition+of+handwritten+digits>
-///
-/// # Citation
-///
-/// E. Alpaydin and C. Kaynak. "Optical Recognition of Handwritten Digits," UCI
-/// Machine Learning Repository, \[Online\].
-/// Available: <https://doi.org/10.24432/C50P49>
-///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::Digits;
 ///
-/// let download_dir = "./digits"; // the loader creates the directory if it does not exist
+/// let download_dir = "./digits"; // The loader creates the directory if necessary.
 ///
 /// let mut dataset = Digits::new(download_dir);
 /// let table = dataset.data().unwrap();
@@ -145,16 +125,12 @@ const N_COLUMNS: usize = N_FEATURES + 1;
 /// assert_eq!(table.n_samples(), 1797);
 /// assert_eq!(table.n_columns(), 65);
 ///
-/// // Ask for the feature matrix when you want it.
 /// let features = table.numeric_matrix(&Digits::FEATURE_NAMES).unwrap();
 /// assert_eq!(features.shape(), &[1797, 64]);
 ///
-/// // Reach one column by name.
 /// let digit = table.column(Digits::TARGET).unwrap().as_integer().unwrap();
 /// assert_eq!(digit.len(), 1797);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("pixel_0_0") {
 ///         if let dataset_ml::ColumnData::Numeric(values) = column.data_mut() {
@@ -164,24 +140,21 @@ const N_COLUMNS: usize = N_FEATURES + 1;
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 1797);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 1797);
 /// ```
 #[derive(Debug)]
 pub struct Digits {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
 impl Digits {
     /// The columns the source designates as the model inputs, in source order.
-    /// The name of the pixel of row `r` and column `c` of the 8×8 image is
+    /// The name of the pixel of row `r` and column `c` of the 8 x 8 image is
     /// `pixel_r_c`.
     pub const FEATURE_NAMES: [&'static str; N_FEATURES] = [
         "pixel_0_0",
@@ -255,9 +228,6 @@ impl Digits {
 
     /// Create a new Digits instance without loading data.
     ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
-    ///
     /// # Parameters
     ///
     /// - `storage_dir` - The directory that stores the dataset.
@@ -273,8 +243,7 @@ impl Digits {
 
     /// Get and parse the Digits dataset.
     fn load_data(dir: &str) -> Result<Table, DatasetError> {
-        // Prepare the dataset file: download the UCI ZIP package, extract it, and
-        // return the `optdigits.tes` test partition (which scikit-learn uses).
+        // Extract the test partition from the UCI ZIP archive.
         let file_path = acquire_dataset(
             dir,
             DIGITS_FILENAME,
@@ -303,7 +272,7 @@ impl Digits {
         for (idx, result) in rdr.records().enumerate() {
             let record =
                 result.map_err(|e| DatasetError::csv_read_error(DIGITS_DATASET_NAME, e))?;
-            let line_num = idx + 1; // headerless file, lines are 1-indexed
+            let line_num = idx + 1; // Count records from 1.
 
             if record.len() != N_COLUMNS {
                 return Err(DatasetError::invalid_column_count(
@@ -356,68 +325,64 @@ impl Digits {
         Table::new(DIGITS_DATASET_NAME, columns)
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 1797 samples and 65
-    ///   columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File extraction or I/O operations fail
-    /// - Data format is invalid (wrong number of columns, unparseable values, or invalid labels)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`Digits::data`], this method never runs the loader. If the data
-    /// has not loaded yet, it returns `None` instead of downloading and parsing
-    /// it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`Digits::data`] or
-    /// [`Digits::get_data`] see them.
-    ///
-    /// Like [`Digits::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`Digits::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 1797 samples and 65 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -426,19 +391,24 @@ impl Digits {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 1797 samples and 65 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

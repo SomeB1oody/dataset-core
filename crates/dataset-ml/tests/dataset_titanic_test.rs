@@ -1,5 +1,11 @@
+//! Integration tests for the Titanic dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -11,7 +17,7 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// SHA256 of the cached Titanic dataset file.
+/// SHA-256 of the cached Titanic dataset file.
 const TITANIC_SHA256: &str = "4a437fde05fe5264e1701a7387ac6fb75393772ba38bb2c9c566405af5af4bd7";
 
 /// The URL the loader downloads from.
@@ -21,7 +27,7 @@ const TITANIC_URL: &str =
 /// Number of samples.
 const N_SAMPLES: usize = 891;
 
-/// The twelve column names, in source order.
+/// The 12 column names, in source order.
 const COLUMN_NAMES: [&str; 12] = [
     "PassengerId",
     "Survived",
@@ -51,18 +57,18 @@ const NUMERIC_NAMES: [&str; 7] = [
 /// The text columns, in source order.
 const STRING_NAMES: [&str; 5] = ["Name", "Sex", "Ticket", "Cabin", "Embarked"];
 
-/// Read one numeric column by name.
+/// Read 1 numeric column by name.
 fn numeric<'a>(table: &'a Table, name: &str) -> &'a Array1<f64> {
     table.column(name).unwrap().as_numeric().unwrap()
 }
 
-/// Read one text column by name.
+/// Read 1 text column by name.
 fn text<'a>(table: &'a Table, name: &str) -> &'a Array1<String> {
     table.column(name).unwrap().as_string().unwrap()
 }
 
-/// Assert the Titanic invariants: the column layout, the types, the domains,
-/// the missing-value counts, and the pinned first and last records.
+/// Check the column names, types, value ranges, and missing value counts. Check the values of the
+/// first and last records.
 fn assert_titanic_semantics(table: &Table) {
     // Every name in the loader's constants reaches a real column.
     for name in Titanic::FEATURE_NAMES {
@@ -107,7 +113,7 @@ fn assert_titanic_semantics(table: &Table) {
         }
     }
 
-    // One identifier, one target, and ten features.
+    // 1 identifier, 1 target, and 10 features.
     assert_eq!(Titanic::FEATURE_NAMES.len(), 10);
     let non_feature_names: Vec<&str> = COLUMN_NAMES
         .iter()
@@ -116,7 +122,7 @@ fn assert_titanic_semantics(table: &Table) {
         .collect();
     assert_eq!(non_feature_names, vec!["PassengerId", Titanic::TARGET]);
 
-    // Five of the ten features are text.
+    // 5 of the 10 features are text.
     assert_eq!(
         STRING_NAMES.len(),
         5,
@@ -242,7 +248,7 @@ fn assert_titanic_semantics(table: &Table) {
 // Verifies that the Titanic dataset loads with the correct column layout,
 // types, and missing-value counts.
 fn test_load_titanic() {
-    let download_dir = "./test_load_titanic"; // the code creates the directory if it does not exist
+    let download_dir = "./test_load_titanic"; // The loader creates the directory if necessary.
 
     let dataset = Titanic::new(download_dir);
     assert_titanic_semantics(dataset.data().unwrap());
@@ -307,11 +313,11 @@ fn test_titanic_into_data() {
 
     let dataset = Titanic::new(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // into_data() consumed `dataset`. The table is now fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_titanic_semantics(&table);
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Numeric(values)) = table.column_mut("Age").map(|c| c.data_mut()) {
         values[0] = 999.0;
     }
@@ -330,8 +336,7 @@ fn test_titanic_take_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), 12);
 
-    // After take_data, the instance resets to unloaded but stays usable. The next
-    // access reloads it from the cached file.
+    // `take_data` clears the in-memory table. The next load uses the cached file.
     assert!(!dataset.is_loaded());
     assert_titanic_semantics(dataset.data().unwrap());
 
@@ -339,12 +344,12 @@ fn test_titanic_take_data() {
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_titanic_get_data() {
     let download_dir = "./test_titanic_get_data";
 
     let dataset = Titanic::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
     dataset.data().unwrap();
@@ -361,7 +366,7 @@ fn test_titanic_get_data_mut() {
     let download_dir = "./test_titanic_get_data_mut";
 
     let mut dataset = Titanic::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
     dataset.data().unwrap();
@@ -371,7 +376,7 @@ fn test_titanic_get_data_mut() {
         values[0] = 999.0;
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(table.column("Age").unwrap().as_numeric().unwrap()[0], 999.0);
     assert_eq!(

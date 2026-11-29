@@ -20,7 +20,7 @@
 //! | `shell_weight`   | `Numeric` | weight of the dried shell in grams     |
 //! | `rings`          | `Numeric` | ring count from 1 to 29, age is `rings + 1.5` |
 //!
-//! The source designates `sex` and the seven measurements as the inputs
+//! The source designates `sex` and the 7 measurements as the inputs
 //! ([`Abalone::FEATURE_NAMES`](crate::Abalone::FEATURE_NAMES)) and `rings` as the label ([`Abalone::TARGET`](crate::Abalone::TARGET)).
 //!
 //! **Samples:** 4,177
@@ -46,7 +46,7 @@ const ABALONE_DATA_URL: &str =
 /// The name of the cached Abalone dataset file.
 const ABALONE_FILENAME: &str = "abalone.csv";
 
-/// The SHA256 hash of the cached Abalone dataset file (`abalone.data`'s bytes).
+/// The SHA-256 hash of the cached Abalone dataset file (`abalone.data`'s bytes).
 const ABALONE_SHA256: &str = "de37cdcdcaaa50c309d514f248f7c2302a5f1f88c168905eba23fe2fbc78449f";
 
 /// The name of the dataset.
@@ -81,58 +81,54 @@ const NUMERIC_COLUMNS: [(usize, &str); N_NUMERIC_FEATURES] = [
     (7, "shell_weight"),
 ];
 
-/// A struct that represents the Abalone dataset with lazy loading.
+/// Loader for the Abalone dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::abalone)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// You find the age of an abalone by cutting the shell through the cone,
-/// staining it, and counting the rings through a microscope. This is a boring
-/// and time-consuming task. The goal is to predict the age instead, from other
-/// measurements that are easier to get. The `rings` column holds the raw ring
-/// count, and it is the regression target. The actual age in years is
-/// `rings + 1.5`. The only categorical column is `sex` (`M`/`F`/`I`). The other
-/// seven features are continuous measurements.
+/// To find an abalone's age, researchers cut and stain the shell and count the rings under a
+/// microscope. This process takes time. The dataset supports age prediction from measurements that
+/// are easier to get. The raw ring count is the regression target. Add 1.5 to this count to get
+/// the age in years. The only categorical feature is `sex` (`M`, `F`, or `I`). The other 7
+/// features are continuous measurements.
 ///
-/// # Columns
+/// ## Columns
 ///
-/// | Name             | Type      | Description                            |
-/// |------------------|-----------|-----------------------------------------|
-/// | `sex`            | `String`  | `M` (male), `F` (female), `I` (infant) |
-/// | `length`         | `Numeric` | longest shell measurement in mm        |
-/// | `diameter`       | `Numeric` | diameter across the length in mm       |
-/// | `height`         | `Numeric` | height with meat in the shell in mm    |
-/// | `whole_weight`   | `Numeric` | weight of the whole abalone in grams   |
-/// | `shucked_weight` | `Numeric` | weight of the meat in grams            |
-/// | `viscera_weight` | `Numeric` | gut weight after bleeding in grams     |
-/// | `shell_weight`   | `Numeric` | weight of the dried shell in grams     |
-/// | `rings`          | `Numeric` | ring count from 1 to 29, age is `rings + 1.5` |
+/// | Name             | Type      | Description                                      |
+/// | ---------------- | --------- | ------------------------------------------------ |
+/// | `sex`            | `String`  | `M` (male), `F` (female), `I` (infant)           |
+/// | `length`         | `Numeric` | longest shell measurement in mm                  |
+/// | `diameter`       | `Numeric` | shell diameter perpendicular to its length in mm |
+/// | `height`         | `Numeric` | height with meat in the shell in mm              |
+/// | `whole_weight`   | `Numeric` | weight of the whole abalone in grams             |
+/// | `shucked_weight` | `Numeric` | weight of the meat in grams                      |
+/// | `viscera_weight` | `Numeric` | gut weight after bleeding in grams               |
+/// | `shell_weight`   | `Numeric` | weight of the dried shell in grams               |
+/// | `rings`          | `Numeric` | ring count from 1 to 29, used to estimate age    |
 ///
-/// The source designates `sex` and the seven measurements as the inputs
-/// ([`Abalone::FEATURE_NAMES`]) and `rings` as the label ([`Abalone::TARGET`]).
+/// [`Self::FEATURE_NAMES`] lists `sex` and the 7 measurements. [`Self::TARGET`] names the ring count.
+/// UCI reports the original measurement units shown in the table. It scales the continuous input
+/// values by dividing them by 200. The loader keeps the values in the source file.
 ///
-/// Missing values: none.
+/// ## Missing Values
 ///
-/// See more information at <https://archive.ics.uci.edu/dataset/1/abalone>.
+/// The dataset has no missing values.
 ///
-/// # Citation
+/// See the [source dataset](https://archive.ics.uci.edu/dataset/1/abalone).
 ///
-/// Nash, W., Sellers, T., Talbot, S., Cawthorn, A., & Ford, W. (1994). Abalone
-/// \[Dataset\]. UCI Machine Learning Repository. <https://doi.org/10.24432/C55C7W>
+/// ## Citation
 ///
-/// # Thread Safety
+/// Nash, W., Sellers, T., Talbot, S., Cawthorn, A., and Ford, W. (1994). Abalone.
+/// UCI Machine Learning Repository. <https://doi.org/10.24432/C55C7W>
 ///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
+/// # Examples
 ///
-/// # Example
 /// ```no_run
 /// use dataset_ml::Abalone;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./abalone";
 ///
 /// let mut dataset = Abalone::new(download_dir);
@@ -141,16 +137,12 @@ const NUMERIC_COLUMNS: [(usize, &str); N_NUMERIC_FEATURES] = [
 /// assert_eq!(table.n_samples(), 4177);
 /// assert_eq!(table.n_columns(), 9);
 ///
-/// // Ask for the numeric target column when you want it.
 /// let rings = table.column(Abalone::TARGET).unwrap().as_numeric().unwrap();
 /// assert_eq!(rings.len(), 4177);
 ///
-/// // Reach the one string column by name.
 /// let sex = table.column("sex").unwrap().as_string().unwrap();
 /// assert_eq!(sex.len(), 4177);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("length") {
 ///         if let dataset_ml::ColumnData::Numeric(values) = column.data_mut() {
@@ -160,18 +152,15 @@ const NUMERIC_COLUMNS: [(usize, &str); N_NUMERIC_FEATURES] = [
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 4177);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 4177);
 /// ```
 #[derive(Debug)]
 pub struct Abalone {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -192,9 +181,6 @@ impl Abalone {
     pub const TARGET: &'static str = "rings";
 
     /// Create a new Abalone instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -246,9 +232,9 @@ impl Abalone {
         for (idx, result) in rdr.records().enumerate() {
             let record =
                 result.map_err(|e| DatasetError::csv_read_error(ABALONE_DATASET_NAME, e))?;
-            let line_num = idx + 1; // headerless file, lines are 1-indexed
+            let line_num = idx + 1; // Count records from 1.
 
-            // Skip blank lines defensively (e.g. a trailing newline).
+            // Skip blank lines defensively (for example a trailing newline).
             if record.iter().all(|f| f.is_empty()) {
                 continue;
             }
@@ -314,68 +300,62 @@ impl Abalone {
         Table::new(ABALONE_DATASET_NAME, columns)
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 4,177 samples and 9
-    ///   columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File I/O operations fail
-    /// - Data format is invalid (wrong number of columns, unparseable values)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`Abalone::data`], this method never runs the loader. If the data
-    /// has not loaded yet, it returns `None` instead of downloading and parsing
-    /// it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`Abalone::data`] or
-    /// [`Abalone::get_data`] see them.
-    ///
-    /// Like [`Abalone::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`Abalone::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 4,177 samples and 9 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -384,19 +364,23 @@ impl Abalone {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 4,177 samples and 9 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

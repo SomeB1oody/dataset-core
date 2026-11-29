@@ -1,5 +1,11 @@
+//! Integration tests for the Wine Recognition dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -28,7 +34,7 @@ const N_CLASS_1: usize = 59;
 const N_CLASS_2: usize = 71;
 const N_CLASS_3: usize = 48;
 
-/// The 14 column names, in source order. The docs claim this exact layout.
+/// The 14 column names, in source order.
 const COLUMN_NAMES: [&str; 14] = [
     "class",
     "alcohol",
@@ -46,7 +52,7 @@ const COLUMN_NAMES: [&str; 14] = [
     "proline",
 ];
 
-/// Assert the column layout and the constants the docs claim.
+/// Check the column layout and loader constants.
 fn assert_wine_recognition_schema(table: &Table) {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), COLUMN_NAMES.len());
@@ -65,8 +71,8 @@ fn assert_wine_recognition_schema(table: &Table) {
     }
 }
 
-/// Checks the Wine Recognition invariants: the schema, the three cultivars with
-/// their exact distribution, and the positive measurement domain.
+/// Checks the Wine Recognition invariants: the schema, the 3 cultivars with their exact
+/// distribution, and the positive measurement domain.
 fn assert_wine_recognition_semantics(table: &Table) {
     assert_wine_recognition_schema(table);
 
@@ -90,7 +96,7 @@ fn assert_wine_recognition_semantics(table: &Table) {
     assert_eq!(counts["class_2"], N_CLASS_2);
     assert_eq!(counts["class_3"], N_CLASS_3);
 
-    // Every constituent is a physical quantity, so none can be zero or negative.
+    // Every constituent is a physical quantity, so none can be 0 or negative.
     let features = table
         .numeric_matrix(&WineRecognition::FEATURE_NAMES)
         .unwrap();
@@ -111,7 +117,7 @@ fn assert_wine_recognition_semantics(table: &Table) {
 
 #[test]
 fn test_load_wine_recognition() {
-    let download_dir = "./test_load_wine_recognition"; // the loader creates the directory if it does not exist
+    let download_dir = "./test_load_wine_recognition"; // The loader creates the directory if necessary.
 
     let dataset = WineRecognition::new(download_dir);
     assert_wine_recognition_semantics(dataset.data().unwrap());
@@ -198,7 +204,7 @@ fn test_wine_recognition_into_data() {
 
     let dataset = WineRecognition::new(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // into_data() consumes `dataset`. The returned table is fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), COLUMN_NAMES.len());
@@ -217,7 +223,7 @@ fn test_wine_recognition_into_data() {
         );
     }
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Numeric(values)) = table.column_mut("alcohol").map(|c| c.data_mut()) {
         values[0] = 13.5;
     }
@@ -239,8 +245,7 @@ fn test_wine_recognition_take_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), COLUMN_NAMES.len());
 
-    // take_data() resets the instance to unloaded, but it stays usable. The next
-    // access reloads it from the cached file and yields the same table.
+    // `take_data` clears the in-memory table. The next load reads the cached file.
     let reloaded = dataset.data().unwrap();
     assert_eq!(reloaded.n_samples(), N_SAMPLES);
     assert_eq!(reloaded.n_columns(), COLUMN_NAMES.len());
@@ -253,10 +258,10 @@ fn test_wine_recognition_get_data() {
     let download_dir = "./test_wine_recognition_get_data";
 
     let dataset = WineRecognition::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
-    // After loading, get_data() returns the cached reference.
+    // After a load, `get_data` returns a reference to the cached table.
     dataset.data().unwrap();
     let table = dataset.get_data().unwrap();
     assert_eq!(table.n_samples(), N_SAMPLES);
@@ -270,10 +275,10 @@ fn test_wine_recognition_get_data_mut() {
     let download_dir = "./test_wine_recognition_get_data_mut";
 
     let mut dataset = WineRecognition::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
-    // get_data_mut() mutates the cached table in place, with no clone or reload.
+    // `get_data_mut` mutates the cached table in place.
     dataset.data().unwrap();
     if let Some(table) = dataset.get_data_mut()
         && let Some(ColumnData::Numeric(values)) = table.column_mut("alcohol").map(|c| c.data_mut())
@@ -281,7 +286,7 @@ fn test_wine_recognition_get_data_mut() {
         values[0] = 99.0;
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(
         table.column("alcohol").unwrap().as_numeric().unwrap()[0],

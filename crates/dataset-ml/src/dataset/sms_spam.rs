@@ -1,7 +1,7 @@
 //! SMS Spam Collection dataset.
 //!
 //! This dataset is a set of SMS messages tagged as legitimate (`ham`) or spam.
-//! Researchers collected it for SMS spam research. Each sample is one raw
+//! Researchers collected it for SMS spam research. Each sample is 1 raw
 //! message body. Vectorize the text yourself (bag-of-words, TF-IDF, embeddings,
 //! and so on) before you use it as model input.
 //!
@@ -44,7 +44,7 @@ const SMS_SPAM_SOURCE_FILENAME: &str = "SMSSpamCollection";
 /// The name of the cached SMS Spam dataset file.
 const SMS_SPAM_FILENAME: &str = "sms_spam.csv";
 
-/// The SHA256 hash of the cached SMS Spam dataset file (the extracted
+/// The SHA-256 hash of the cached SMS Spam dataset file (the extracted
 /// `SMSSpamCollection` file's bytes).
 const SMS_SPAM_SHA256: &str = "7d039a24a6083ed9ef0f806ebad56bbb976e3aeb8de05669173bfdc4996c239d";
 
@@ -63,53 +63,40 @@ const LABEL_COLUMN: usize = 0;
 /// Source column index of the message text.
 const TEXT_COLUMN: usize = 1;
 
-/// A struct that represents the SMS Spam Collection dataset with lazy loading.
+/// Loader for the SMS Spam Collection dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::sms_spam)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// The SMS Spam Collection is a set of SMS messages. Researchers collected the
-/// messages for SMS spam research. It contains 5,574 English messages, each
-/// tagged as `ham` (legitimate) or `spam`. The messages come from several
-/// sources, including the Grumbletext website, the NUS SMS Corpus, and a PhD
-/// thesis collection. It is a standard benchmark for text classification.
+/// Researchers collected 5,574 English messages for SMS spam research. Each message has a label of
+/// `ham` for legitimate messages or `spam`. Sources include the Grumbletext website, the NUS SMS
+/// Corpus, and a doctoral thesis collection. The task is to classify each message by label.
 ///
-/// # Columns
+/// ## Columns
 ///
-/// | Name    | Type     | Description              |
-/// |---------|----------|--------------------------|
-/// | `text`  | `String` | the raw SMS message body |
-/// | `label` | `String` | `ham` or `spam`          |
+/// | Name | Type | Description |
+/// | --- | --- | --- |
+/// | `text` | `String` | raw SMS message body |
+/// | `label` | `String` | `ham` or `spam` |
 ///
-/// The source designates the message text as the input
-/// ([`SmsSpam::FEATURE_NAMES`]) and the tag as the label ([`SmsSpam::TARGET`]).
+/// [`Self::FEATURE_NAMES`] lists the message text as input. [`Self::TARGET`] gives the message
+/// label. The table has no missing values.
 ///
-/// Missing values: none.
+/// Convert the messages to numeric features before use as model input.
 ///
-/// The `text` column holds whole documents, not numbers. Vectorize the messages
-/// yourself (bag-of-words, TF-IDF, embeddings, and so on) before you use them as
-/// model input.
+/// ## Citation
 ///
-/// See more information at <https://archive.ics.uci.edu/dataset/228/sms+spam+collection>.
+/// Almeida, T. and Hidalgo, J. (2011).
+/// [SMS Spam Collection](https://doi.org/10.24432/C5CC84), UCI Machine Learning Repository.
 ///
-/// # Citation
+/// # Examples
 ///
-/// Almeida, T. & Hidalgo, J. (2011). SMS Spam Collection \[Dataset\]. UCI Machine
-/// Learning Repository. <https://doi.org/10.24432/C5CC84>
-///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::SmsSpam;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./sms_spam";
 ///
 /// let mut dataset = SmsSpam::new(download_dir);
@@ -118,14 +105,11 @@ const TEXT_COLUMN: usize = 1;
 /// assert_eq!(table.n_samples(), 5574);
 /// assert_eq!(table.n_columns(), 2);
 ///
-/// // Reach one column by name.
 /// let texts = table.column(SmsSpam::FEATURE_NAMES[0]).unwrap().as_string().unwrap();
 /// assert_eq!(texts.len(), 5574);
 /// let labels = table.column(SmsSpam::TARGET).unwrap().as_string().unwrap();
 /// assert_eq!(labels[0], "ham");
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("text") {
 ///         if let dataset_ml::ColumnData::String(values) = column.data_mut() {
@@ -135,18 +119,15 @@ const TEXT_COLUMN: usize = 1;
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 5574);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 5574);
 /// ```
 #[derive(Debug)]
 pub struct SmsSpam {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -158,9 +139,6 @@ impl SmsSpam {
     pub const TARGET: &'static str = "label";
 
     /// Create a new SmsSpam instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -210,7 +188,7 @@ impl SmsSpam {
         for (idx, result) in rdr.records().enumerate() {
             let record =
                 result.map_err(|e| DatasetError::csv_read_error(SMS_SPAM_DATASET_NAME, e))?;
-            let line_num = idx + 1; // headerless file, lines are 1-indexed
+            let line_num = idx + 1; // Count records from 1.
 
             // Skip blank lines, such as a trailing newline.
             if record.iter().all(|f| f.is_empty()) {
@@ -257,68 +235,64 @@ impl SmsSpam {
         )
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 5,574 samples and 2 columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File extraction or I/O operations fail
-    /// - Data format is invalid (wrong number of columns, or an invalid label)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`SmsSpam::data`], this method never runs the loader. If the data
-    /// has not loaded yet, it returns `None` instead of downloading and parsing
-    /// it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`SmsSpam::data`] or
-    /// [`SmsSpam::get_data`] see them.
-    ///
-    /// Like [`SmsSpam::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`SmsSpam::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 5,574 samples and 2 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file extraction, I/O,
-    /// or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -327,20 +301,24 @@ impl SmsSpam {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 5,574 samples and 2 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file extraction, I/O,
-    /// or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

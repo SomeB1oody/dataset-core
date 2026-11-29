@@ -1,19 +1,14 @@
-//! Diabetes dataset (scikit-learn `load_diabetes`).
+//! Diabetes dataset.
 //!
-//! The dataset has ten baseline physiological variables for 442 diabetes patients.
-//! Researchers use the variables to predict a quantitative measure of disease
-//! progression one year after baseline. The dataset is a common small regression
-//! benchmark.
+//! The dataset has 10 initial measurements for each of 442 diabetes patients.
+//! The target measures disease progression 1 year after the initial measurements.
 //!
-//! This loader reproduces the default output of scikit-learn's `load_diabetes()`
-//! function. It **standardizes** the ten feature columns. For each column, it
-//! subtracts the mean, then divides the result by the column's L2 norm (equal to
-//! `std * sqrt(n_samples)`). After this step, each column has a mean of 0 and a
-//! sum of squares of 1. The target stays **unscaled**. The source file is the
-//! original tab-separated data from the "Least Angle Regression" paper (Efron et
-//! al., 2004).
+//! For each feature column, the loader subtracts its mean.
+//! It then divides the centered values by their L2 norm.
+//! Each feature column has a mean of 0 and a sum of squares of 1.
+//! The loader keeps the target in its original units.
 //!
-//! **Columns (11):** in scikit-learn column order
+//! **Columns (11):**
 //!
 //! | Name     | Type      | Description                                                      |
 //! |----------|-----------|----------------------------------------------------------------------|
@@ -27,9 +22,9 @@
 //! | `s4`     | `Numeric` | standardized tch, total cholesterol / HDL                        |
 //! | `s5`     | `Numeric` | standardized ltg, possibly log of serum triglycerides level      |
 //! | `s6`     | `Numeric` | standardized glu, blood sugar level                              |
-//! | `target` | `Numeric` | disease progression one year after baseline, unscaled, 25 to 346 |
+//! | `target` | `Numeric` | disease progression 1 year after baseline, unscaled, 25 to 346 |
 //!
-//! The source designates the ten baseline variables as the inputs
+//! The source designates the 10 baseline variables as the inputs
 //! ([`Diabetes::FEATURE_NAMES`](crate::Diabetes::FEATURE_NAMES)) and `target` as the label
 //! ([`Diabetes::TARGET`](crate::Diabetes::TARGET)).
 //!
@@ -38,7 +33,7 @@
 //!
 //! **Source:** Bradley Efron, Trevor Hastie, Iain Johnstone and Robert Tibshirani
 //! (2004), "Least Angle Regression," *Annals of Statistics* (with discussion),
-//! 407–499. <https://www4.stat.ncsu.edu/~boos/var.select/diabetes.html>
+//! 407 to 499. <https://www4.stat.ncsu.edu/~boos/var.select/diabetes.html>
 
 use crate::DOWNLOAD_RETRIES;
 use crate::table::{Column, ColumnData, Table};
@@ -49,14 +44,13 @@ use ndarray::Array1;
 use serde::Deserialize;
 use std::fs::File;
 
-/// The URL for the Diabetes dataset (the original tab-separated file that
-/// scikit-learn cites as the source for `load_diabetes`).
+/// URL of the original tab-separated Diabetes dataset.
 const DIABETES_DATA_URL: &str = "https://www4.stat.ncsu.edu/~boos/var.select/diabetes.tab.txt";
 
 /// The name of the Diabetes dataset file.
 const DIABETES_FILENAME: &str = "diabetes.tab";
 
-/// The SHA256 hash of the Diabetes dataset file.
+/// The SHA-256 hash of the Diabetes dataset file.
 const DIABETES_SHA256: &str = "4733febee697862c22139cdac87478a300ce0d101593deb07ed6c0f3328a99cd";
 
 /// The name of the dataset.
@@ -65,87 +59,81 @@ const DIABETES_DATASET_NAME: &str = "diabetes";
 /// The number of feature columns per sample.
 const N_FEATURES: usize = 10;
 
-/// This struct represents one tab-separated record of the Diabetes dataset. It has
-/// 10 `f64` feature columns (`age`, `sex`, `bmi`, `bp`, `s1`–`s6`), followed by the
-/// `f64` regression target `Y` (disease progression).
-///
-/// The struct declares its fields in source column order. The loader disables
-/// csv's header handling, so csv deserializes the fields **positionally**. This
-/// design makes the struct independent of the exact header spelling.
+/// A Diabetes record in the source column order.
 #[derive(Deserialize)]
 struct DiabetesRecord {
+    /// Age in years before scaling.
     age: f64,
+    /// Source sex value.
     sex: f64,
+    /// Body mass index before scaling.
     bmi: f64,
+    /// Average blood pressure before scaling.
     bp: f64,
+    /// Total serum cholesterol before scaling.
     s1: f64,
+    /// Low-density lipoproteins before scaling.
     s2: f64,
+    /// High-density lipoproteins before scaling.
     s3: f64,
+    /// Ratio of total cholesterol to HDL before scaling.
     s4: f64,
+    /// Source LTG measurement before scaling.
     s5: f64,
+    /// Blood glucose before scaling.
     s6: f64,
+    /// Disease progression 1 year after the initial measurements.
     y: f64,
 }
 
-/// A struct that represents the Diabetes dataset with lazy loading.
+/// Loader for the Diabetes dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::diabetes)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// Researchers measured ten baseline variables for each of 442 diabetes patients:
-/// age, sex, body mass index, average blood pressure, and six blood serum
-/// measurements. Researchers also recorded a quantitative measure of disease
-/// progression one year after baseline as the response of interest. This loader
-/// reproduces the default output of scikit-learn's `load_diabetes()` function. It
-/// **standardizes** each of the ten feature columns: it mean-centers each column,
-/// then divides the result by its L2 norm. After this step, every column has a
-/// mean of 0 and a sum of squares of 1. The target stays unscaled.
+/// Researchers recorded 10 baseline variables for each of 442 diabetes patients. The variables
+/// include age, sex, body mass index, average blood pressure, and 6 blood serum measurements. The
+/// regression target measures disease progression 1 year after baseline.
 ///
-/// # Columns
+/// The loader subtracts the mean from each feature column. It divides the centered values by their
+/// L2 norm. Each resulting column has mean 0 and a sum of squares of 1, subject to rounding. The
+/// loader keeps the target in its original units.
 ///
-/// The loader standardizes all ten feature columns, so their stored values are
-/// dimensionless. The description below names the unit of the *original*
-/// (pre-standardization) measurement where the source records one. The columns
-/// keep scikit-learn column order:
+/// ## Columns
 ///
-/// | Name     | Type      | Description                                                      |
-/// |----------|-----------|----------------------------------------------------------------------|
-/// | `age`    | `Numeric` | standardized age in years                                        |
-/// | `sex`    | `Numeric` | standardized sex                                                 |
-/// | `bmi`    | `Numeric` | standardized body mass index                                     |
-/// | `bp`     | `Numeric` | standardized average blood pressure                              |
-/// | `s1`     | `Numeric` | standardized tc, total serum cholesterol                         |
-/// | `s2`     | `Numeric` | standardized ldl, low-density lipoproteins                       |
-/// | `s3`     | `Numeric` | standardized hdl, high-density lipoproteins                      |
-/// | `s4`     | `Numeric` | standardized tch, total cholesterol / HDL                        |
-/// | `s5`     | `Numeric` | standardized ltg, possibly log of serum triglycerides level      |
-/// | `s6`     | `Numeric` | standardized glu, blood sugar level                              |
-/// | `target` | `Numeric` | disease progression one year after baseline, unscaled, 25 to 346 |
+/// | Name     | Type      | Description                                                        |
+/// | -------- | --------- | ------------------------------------------------------------------ |
+/// | `age`    | `Numeric` | standardized age (originally in years)                             |
+/// | `sex`    | `Numeric` | standardized sex                                                   |
+/// | `bmi`    | `Numeric` | standardized body mass index                                       |
+/// | `bp`     | `Numeric` | standardized average blood pressure                                |
+/// | `s1`     | `Numeric` | standardized total serum cholesterol                               |
+/// | `s2`     | `Numeric` | standardized low-density lipoproteins                              |
+/// | `s3`     | `Numeric` | standardized high-density lipoproteins                             |
+/// | `s4`     | `Numeric` | standardized ratio of total cholesterol to HDL cholesterol         |
+/// | `s5`     | `Numeric` | standardized `ltg`, which may be the log of serum triglycerides    |
+/// | `s6`     | `Numeric` | standardized blood sugar                                           |
+/// | `target` | `Numeric` | unscaled disease progression 1 year after baseline, from 25 to 346 |
 ///
-/// The source designates the ten baseline variables as the inputs
-/// ([`Diabetes::FEATURE_NAMES`]) and `target` as the label
-/// ([`Diabetes::TARGET`]).
+/// The loader standardizes all 10 input columns. The standardized values have no units.
+/// [`Self::FEATURE_NAMES`] lists the inputs. [`Self::TARGET`] names the unscaled target.
 ///
-/// See more information at <https://scikit-learn.org/stable/datasets/toy_dataset.html#diabetes-dataset>
+/// See the [source dataset](https://www4.stat.ncsu.edu/~boos/var.select/diabetes.html).
 ///
-/// # Citation
+/// ## Citation
 ///
-/// Bradley Efron, Trevor Hastie, Iain Johnstone and Robert Tibshirani (2004),
-/// "Least Angle Regression," Annals of Statistics (with discussion), 407–499.
+/// Efron, B., Hastie, T., Johnstone, I., and Tibshirani, R. (2004). "Least Angle Regression."
+/// *The Annals of Statistics*, 32(2), 407-499, with discussion.
+/// <https://doi.org/10.1214/009053604000000067>
 ///
-/// # Thread Safety
+/// # Examples
 ///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::Diabetes;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./diabetes";
 ///
 /// let mut dataset = Diabetes::new(download_dir);
@@ -154,16 +142,12 @@ struct DiabetesRecord {
 /// assert_eq!(table.n_samples(), 442);
 /// assert_eq!(table.n_columns(), 11);
 ///
-/// // Ask for the feature matrix when you want it.
 /// let features = table.numeric_matrix(&Diabetes::FEATURE_NAMES).unwrap();
 /// assert_eq!(features.shape(), &[442, 10]);
 ///
-/// // Reach one column by name.
 /// let target = table.column(Diabetes::TARGET).unwrap().as_numeric().unwrap();
 /// assert_eq!(target.len(), 442);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("age") {
 ///         if let dataset_ml::ColumnData::Numeric(values) = column.data_mut() {
@@ -173,18 +157,15 @@ struct DiabetesRecord {
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 442);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 442);
 /// ```
 #[derive(Debug)]
 pub struct Diabetes {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -198,9 +179,6 @@ impl Diabetes {
     pub const TARGET: &'static str = "target";
 
     /// Create a new Diabetes instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -266,11 +244,7 @@ impl Diabetes {
 
         let n_samples = targets.len();
 
-        // This step reproduces scikit-learn's standardization. For each column, it
-        // subtracts the mean, then divides the result by the L2 norm of the
-        // centered column (equal to `std * sqrt(n_samples)`). After this step, each
-        // column has a mean of 0 and a sum of squares of 1. Every column varies, so
-        // its norm is never zero.
+        // Center each feature column, then divide by its L2 norm.
         let n_f = n_samples as f64;
         let mut means = [0.0f64; N_FEATURES];
         for row in &raw {
@@ -314,67 +288,62 @@ impl Diabetes {
         Table::new(DIABETES_DATASET_NAME, columns)
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 442 samples and 11 columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File I/O operations fail
-    /// - Data format is invalid (wrong number of columns, unparseable values)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`Diabetes::data`], this method never runs the loader. If the data
-    /// has not loaded yet, it returns `None` instead of downloading and parsing
-    /// it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`Diabetes::data`] or
-    /// [`Diabetes::get_data`] see them.
-    ///
-    /// Like [`Diabetes::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`Diabetes::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 442 samples and 11 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -383,19 +352,23 @@ impl Diabetes {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 442 samples and 11 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

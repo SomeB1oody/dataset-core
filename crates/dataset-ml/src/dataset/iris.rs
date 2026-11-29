@@ -1,7 +1,7 @@
 //! Iris flower dataset.
 //!
 //! The classic Fisher Iris dataset for multi-class classification. It holds
-//! measurements of three Iris species: `setosa`, `versicolor`, and `virginica`.
+//! measurements of 3 Iris species: `setosa`, `versicolor`, and `virginica`.
 //!
 //! **Columns (5):**
 //!
@@ -13,7 +13,7 @@
 //! | `petal_width`  | `Numeric` | petal width in cm                      |
 //! | `species`      | `String`  | `setosa`, `versicolor`, or `virginica` |
 //!
-//! The source designates the four measurements as the inputs
+//! The source designates the 4 measurements as the inputs
 //! ([`Iris::FEATURE_NAMES`](crate::Iris::FEATURE_NAMES)) and `species` as the label ([`Iris::TARGET`](crate::Iris::TARGET)).
 //!
 //! **Samples:** 150 total, 50 per species
@@ -44,7 +44,7 @@ const IRIS_DATA_URL: &str = "https://gist.githubusercontent.com/curran/a08a1080b
 /// The name of the Iris dataset file.
 const IRIS_FILENAME: &str = "iris.csv";
 
-/// The SHA256 hash of the Iris dataset file.
+/// The SHA-256 hash of the Iris dataset file.
 const IRIS_SHA256: &str = "c52742e50315a99f956a383faedf7575552675f6409ef0f9a47076dd08479930";
 
 /// The name of the dataset.
@@ -56,63 +56,59 @@ const N_SAMPLES: usize = 150;
 /// Number of measurement columns.
 const N_FEATURES: usize = 4;
 
-/// The three species the `species` column names.
+/// The 3 species the `species` column names.
 const SPECIES: [&str; 3] = ["setosa", "versicolor", "virginica"];
 
-/// One CSV record of the Iris dataset, in source column order.
+/// 1 CSV record of the Iris dataset, in source column order.
 #[derive(Deserialize)]
 struct IrisRecord {
+    /// Sepal length.
     sepal_length: f64,
+    /// Sepal width.
     sepal_width: f64,
+    /// Petal length.
     petal_length: f64,
+    /// Petal width.
     petal_width: f64,
+    /// Source species name.
     species: String,
 }
 
-/// A struct that represents the Iris dataset with lazy loading.
+/// Loader for the Iris dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::iris)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// The Iris dataset holds four measurements of 150 iris flowers, 50 of each of
-/// three species. The task is to recognize the species. `setosa` separates from
-/// the other two by a straight line, and `versicolor` and `virginica` overlap.
+/// The Iris dataset holds 4 measurements of 150 iris flowers, 50 from each of 3 species. The task
+/// is to recognize the species. A linear boundary separates `setosa` from the other 2 species. The
+/// `versicolor` and `virginica` measurements overlap.
 ///
-/// # Columns
+/// ## Columns
 ///
-/// | Name           | Type      | Description                |
-/// |----------------|-----------|----------------------------|
-/// | `sepal_length` | `Numeric` | sepal length in cm         |
-/// | `sepal_width`  | `Numeric` | sepal width in cm          |
-/// | `petal_length` | `Numeric` | petal length in cm         |
-/// | `petal_width`  | `Numeric` | petal width in cm          |
-/// | `species`      | `String`  | one of three species names |
+/// | Name | Type | Description |
+/// |------|------|-------------|
+/// | `sepal_length` | `Numeric` | sepal length in cm |
+/// | `sepal_width` | `Numeric` | sepal width in cm |
+/// | `petal_length` | `Numeric` | petal length in cm |
+/// | `petal_width` | `Numeric` | petal width in cm |
+/// | `species` | `String` | `setosa`, `versicolor`, or `virginica` |
 ///
-/// The source designates the four measurements as the inputs
-/// ([`Iris::FEATURE_NAMES`]) and `species` as the label ([`Iris::TARGET`]).
+/// [`Iris::FEATURE_NAMES`] names the 4 measurements. [`Iris::TARGET`] names the species label.
+/// The dataset has no missing values.
 ///
-/// Missing values: none.
+/// ## Citation
 ///
-/// See more information at <https://archive.ics.uci.edu/dataset/53/iris>.
+/// R. A. Fisher. "Iris." UCI Machine Learning Repository.
+/// <https://doi.org/10.24432/C56C76>
 ///
-/// # Citation
+/// # Examples
 ///
-/// R. A. Fisher. "Iris," UCI Machine Learning Repository, \[Online\].
-/// Available: <https://doi.org/10.24432/C56C76>
-///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::Iris;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./iris";
 ///
 /// let mut dataset = Iris::new(download_dir);
@@ -121,20 +117,15 @@ struct IrisRecord {
 /// assert_eq!(table.n_samples(), 150);
 /// assert_eq!(table.n_columns(), 5);
 ///
-/// // Name the columns you want in the matrix.
 /// let features = table.numeric_matrix(&Iris::FEATURE_NAMES).unwrap();
 /// assert_eq!(features.shape(), &[150, 4]);
 ///
-/// // Two of them, in the order you ask for.
 /// let petals = table.numeric_matrix(&["petal_width", "petal_length"]).unwrap();
 /// assert_eq!(petals.shape(), &[150, 2]);
 ///
-/// // Reach one column by name.
 /// let species = table.column(Iris::TARGET).unwrap().as_string().unwrap();
 /// assert_eq!(species.len(), 150);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("sepal_length") {
 ///         if let dataset_ml::ColumnData::Numeric(values) = column.data_mut() {
@@ -144,18 +135,15 @@ struct IrisRecord {
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 150);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 150);
 /// ```
 #[derive(Debug)]
 pub struct Iris {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -168,9 +156,6 @@ impl Iris {
     pub const TARGET: &'static str = "species";
 
     /// Create a new Iris instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -209,7 +194,7 @@ impl Iris {
 
         for (idx, result) in rdr.deserialize::<IrisRecord>().skip(1).enumerate() {
             let record = result.map_err(|e| DatasetError::csv_read_error(IRIS_DATASET_NAME, e))?;
-            let line_num = idx + 2; // +1 for 0-indexed, +1 for the header
+            let line_num = idx + 2; // Count records from 1 and include the header.
 
             if !SPECIES.contains(&record.species.as_str()) {
                 return Err(DatasetError::invalid_value(
@@ -251,66 +236,62 @@ impl Iris {
         )
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 150 samples and 5 columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File I/O operations fail
-    /// - Data format is invalid (unparseable values, an unknown species)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`Iris::data`], this method never runs the loader. If the data has
-    /// not loaded yet, it returns `None` instead of downloading and parsing it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`Iris::data`] or
-    /// [`Iris::get_data`] see them.
-    ///
-    /// Like [`Iris::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`Iris::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 150 samples and 5 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -319,19 +300,23 @@ impl Iris {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 150 samples and 5 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

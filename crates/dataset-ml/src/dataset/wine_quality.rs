@@ -36,7 +36,9 @@
 //! - `red_wine_quality::RedWineQuality`
 //! - `white_wine_quality::WhiteWineQuality`
 
+/// Red Wine Quality measurements and scores.
 pub mod red_wine_quality;
+/// White Wine Quality measurements and scores.
 pub mod white_wine_quality;
 
 use crate::table::{Column, ColumnData, Table};
@@ -71,31 +73,38 @@ const FEATURE_NAMES: [&str; N_FEATURES] = [
 /// Each subset's struct carries its own copy of this constant.
 const TARGET: &str = "quality";
 
-/// One CSV record of a Wine Quality file (red or white): 11 `f64` feature
-/// columns followed by the `quality` target.
-///
-/// This struct declares its fields in CSV column order. The parser
-/// deserializes them **positionally** and disables csv's header handling, so
-/// the struct does not depend on the header spelling.
+/// A Wine Quality record in the source column order.
 #[derive(Deserialize)]
 struct WineRecord {
+    /// Fixed acidity.
     fixed_acidity: f64,
+    /// Volatile acidity.
     volatile_acidity: f64,
+    /// Citric acid.
     citric_acid: f64,
+    /// Residual sugar.
     residual_sugar: f64,
+    /// Chlorides.
     chlorides: f64,
+    /// Free sulfur dioxide.
     free_sulfur_dioxide: f64,
+    /// Total sulfur dioxide.
     total_sulfur_dioxide: f64,
+    /// Density.
     density: f64,
+    /// pH measurement.
     ph: f64,
+    /// Sulphates.
     sulphates: f64,
+    /// Alcohol.
     alcohol: f64,
+    /// Sensory quality score.
     quality: f64,
 }
 
 /// Parses a single Wine Quality CSV (red or white) into a [`Table`].
 ///
-/// The CSV must be `;`-separated with a **header row**, followed by data rows.
+/// The CSV must be semicolon-separated with a **header row**, followed by data rows.
 /// Each data row must contain:
 /// - 11 feature columns (all parseable as `f64`)
 /// - 1 target column (`quality`, parseable as `f64`)
@@ -107,7 +116,7 @@ struct WineRecord {
 ///
 /// # Returns
 ///
-/// - `Table` - the 12 columns listed in the [module documentation](self).
+/// - `Table` - the 12 columns listed in the [module documentation](crate::dataset::wine_quality).
 ///
 /// # Errors
 ///

@@ -1,5 +1,11 @@
+//! Integration tests for the Diabetes dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -10,8 +16,7 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// The pinned source URL and SHA-256 of the Diabetes dataset, mirrored here so the
-/// cache-reuse and overwrite tests stay in sync with the loader.
+/// Source URL and SHA-256 checksum used in the cache tests.
 const DIABETES_URL: &str = "https://www4.stat.ncsu.edu/~boos/var.select/diabetes.tab.txt";
 const DIABETES_FILENAME: &str = "diabetes.tab";
 const DIABETES_SHA256: &str = "4733febee697862c22139cdac87478a300ce0d101593deb07ed6c0f3328a99cd";
@@ -24,8 +29,8 @@ const COLUMN_NAMES: [&str; 11] = [
     "age", "sex", "bmi", "bp", "s1", "s2", "s3", "s4", "s5", "s6", "target",
 ];
 
-/// Assert the column layout the documentation claims: 11 numeric columns in
-/// scikit-learn order, ten features and one target named `target`.
+/// Check the column layout for 11 numeric columns in scikit-learn order, 10 features and 1 target
+/// named `target`.
 fn assert_columns_match_the_docs(table: &Table) {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), 11);
@@ -111,7 +116,7 @@ fn assert_targets_in_range(table: &Table) {
 // Verifies that the Diabetes dataset loads with the correct column layout,
 // standardized features, and unscaled regression target.
 fn test_load_diabetes() {
-    // If the directory does not exist, the code creates it.
+    // The loader creates the directory if necessary.
     let download_dir = "./test_load_diabetes";
 
     let dataset = Diabetes::new(download_dir);
@@ -139,8 +144,8 @@ fn test_load_diabetes() {
         "targets[0] should be the unscaled Y = 151"
     );
 
-    // Targets are continuous regression values, not a binary label: there must be
-    // more than two distinct values.
+    // Targets are continuous regression values, not a binary label: there must be more than 2
+    // distinct values.
     let mut distinct: Vec<f64> = targets.to_vec();
     distinct.sort_by(|a, b| a.total_cmp(b));
     distinct.dedup();
@@ -184,7 +189,7 @@ fn test_diabetes_no_need_download() {
     let download_dir_path = Path::new(download_dir);
     create_dir_all(download_dir_path).unwrap();
 
-    // download the Diabetes dataset in advance, under the loader's expected filename
+    // The test downloads the Diabetes dataset to the expected cache path.
     {
         download_to(DIABETES_URL, download_dir_path, Some(DIABETES_FILENAME)).unwrap();
     }
@@ -230,7 +235,7 @@ fn test_diabetes_into_data() {
     assert_features_standardized(&table);
     assert_targets_in_range(&table);
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Numeric(values)) = table.column_mut("age").map(|c| c.data_mut()) {
         values[0] = 0.05;
     }
@@ -250,8 +255,7 @@ fn test_diabetes_take_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), 11);
 
-    // After take_data, the instance resets to unloaded but stays usable. The next
-    // access reloads it (from the cached file) and yields the same layout.
+    // `take_data` clears the in-memory table. The next load uses the cached file.
     let reloaded = dataset.data().unwrap();
     assert_eq!(reloaded.n_samples(), N_SAMPLES);
     assert_eq!(reloaded.n_columns(), 11);
@@ -260,15 +264,15 @@ fn test_diabetes_take_data() {
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_diabetes_get_data() {
     let download_dir = "./test_diabetes_get_data";
 
     let dataset = Diabetes::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
-    // After loading, get_data() returns the cached reference.
+    // After a load, `get_data` returns a reference to the cached table.
     dataset.data().unwrap();
     let table = dataset.get_data().unwrap();
     assert_eq!(table.n_samples(), N_SAMPLES);
@@ -283,10 +287,10 @@ fn test_diabetes_get_data_mut() {
     let download_dir = "./test_diabetes_get_data_mut";
 
     let mut dataset = Diabetes::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
-    // The mutation happens in place. It needs no clone and no reload.
+    // The caller edits the cached table in place.
     dataset.data().unwrap();
     if let Some(table) = dataset.get_data_mut()
         && let Some(ColumnData::Numeric(values)) = table.column_mut("age").map(|c| c.data_mut())
@@ -294,7 +298,7 @@ fn test_diabetes_get_data_mut() {
         values[0] = 99.0;
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(table.column("age").unwrap().as_numeric().unwrap()[0], 99.0);
 

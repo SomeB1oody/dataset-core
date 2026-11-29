@@ -1,5 +1,11 @@
+//! Integration tests for the Abalone dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -11,7 +17,7 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// URL and SHA-256 mirror the constants in `src/abalone.rs`.
+/// Source URL and SHA-256 checksum used by the loader.
 const ABALONE_URL: &str =
     "https://archive.ics.uci.edu/ml/machine-learning-databases/abalone/abalone.data";
 const ABALONE_SHA256: &str = "de37cdcdcaaa50c309d514f248f7c2302a5f1f88c168905eba23fe2fbc78449f";
@@ -35,7 +41,7 @@ const COLUMN_NAMES: [&str; 9] = [
     "rings",
 ];
 
-/// Assert the column layout the documentation claims: the names and the types.
+/// Check the column names and types.
 fn assert_abalone_schema(table: &Table) {
     assert_eq!(table.n_columns(), COLUMN_NAMES.len());
     assert_eq!(table.names().collect::<Vec<_>>(), COLUMN_NAMES);
@@ -48,8 +54,8 @@ fn assert_abalone_schema(table: &Table) {
     );
     assert_eq!(Abalone::TARGET, COLUMN_NAMES[1 + N_NUMERIC_FEATURES]);
 
-    // `sex` is the one string feature. The seven measurements are numeric
-    // features. `rings` is the numeric target.
+    // `sex` is the 1 string feature. The 7 measurements are numeric features. `rings` is the
+    // numeric target.
     let sex = table.column("sex").unwrap();
     assert!(matches!(sex.data(), ColumnData::String(_)));
 
@@ -65,9 +71,8 @@ fn assert_abalone_schema(table: &Table) {
     assert!(matches!(rings.data(), ColumnData::Numeric(_)));
 }
 
-/// Assert the Abalone dataset invariants: the schema shape, the three `sex`
-/// categories, the positive-finite numeric measurements, and the integer-valued
-/// regression target.
+/// Check the schema and the 3 sex categories. Check that the measurements are finite and
+/// non-negative and that the target contains integers.
 fn assert_abalone_semantics(table: &Table) {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_abalone_schema(table);
@@ -81,7 +86,7 @@ fn assert_abalone_semantics(table: &Table) {
         "Abalone `sex` should be exactly M/F/I"
     );
 
-    // The seven measurements are finite and non-negative.
+    // The 7 measurements are finite and non-negative.
     for name in &COLUMN_NAMES[1..1 + N_NUMERIC_FEATURES] {
         let column = table.column(name).unwrap().as_numeric().unwrap();
         assert_eq!(column.len(), N_SAMPLES);
@@ -107,7 +112,7 @@ fn assert_abalone_semantics(table: &Table) {
 // Verifies that the Abalone dataset loads with the correct column layout, sex
 // categories, numeric feature domain, and integer regression target.
 fn test_load_abalone() {
-    let download_dir = "./test_load_abalone"; // the loader creates this directory if it is missing
+    let download_dir = "./test_load_abalone"; // The loader creates the directory if necessary.
 
     let dataset = Abalone::new(download_dir);
     assert_abalone_semantics(dataset.data().unwrap());
@@ -160,7 +165,7 @@ fn test_abalone_no_need_download() {
     let download_dir_path = Path::new(download_dir);
     create_dir_all(download_dir_path).unwrap();
 
-    // This downloads the Abalone dataset in advance, using the filename the loader expects.
+    // The test downloads the Abalone dataset to the expected cache path.
     download_to(ABALONE_URL, download_dir_path, Some("abalone.csv")).unwrap();
 
     let dataset = Abalone::new(download_dir);
@@ -201,7 +206,7 @@ fn test_abalone_into_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), COLUMN_NAMES.len());
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Numeric(values)) = table.column_mut("length").map(|c| c.data_mut()) {
         values[0] = 0.5;
     }
@@ -224,8 +229,7 @@ fn test_abalone_take_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), COLUMN_NAMES.len());
 
-    // take_data() resets the instance to unloaded, but it stays usable. The next
-    // access reloads it from the cached file and yields the same layout.
+    // `take_data` clears the in-memory table. The next load reads the cached file.
     let reloaded = dataset.data().unwrap();
     assert_eq!(reloaded.n_samples(), N_SAMPLES);
     assert_eq!(reloaded.n_columns(), COLUMN_NAMES.len());
@@ -234,12 +238,12 @@ fn test_abalone_take_data() {
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_abalone_get_data() {
     let download_dir = "./test_abalone_get_data";
 
     let dataset = Abalone::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
     dataset.data().unwrap();
@@ -256,7 +260,7 @@ fn test_abalone_get_data_mut() {
     let download_dir = "./test_abalone_get_data_mut";
 
     let mut dataset = Abalone::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
     // Mutating the cached target needs no clone or reload.
@@ -267,7 +271,7 @@ fn test_abalone_get_data_mut() {
         values[0] = 11.0;
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(
         table.column("rings").unwrap().as_numeric().unwrap()[0],

@@ -1,5 +1,11 @@
+//! Integration tests for the MovieLens 100K dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -11,7 +17,7 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// SHA256 of the cached rating log.
+/// SHA-256 of the cached rating log.
 const MOVIELENS_SHA256: &str = "06416e597f82b7342361e41163890c81036900f418ad91315590814211dca490";
 
 /// The name of the cached rating log.
@@ -20,7 +26,7 @@ const MOVIELENS_FILENAME: &str = "movielens_100k_ratings.tsv";
 /// Number of ratings in the log.
 const N_SAMPLES: usize = 100_000;
 
-/// The four column names, in source order.
+/// The 4 column names, in source order.
 const COLUMN_NAMES: [&str; 4] = ["user_id", "item_id", "rating", "timestamp"];
 
 /// Ratings per star value, from `1` star to `5` stars.
@@ -33,7 +39,7 @@ const RATING_SUM: u64 = 352_986;
 const FIRST_TIMESTAMP: i64 = 874_724_710;
 const LAST_TIMESTAMP: i64 = 893_286_638;
 
-/// Assert that the table names and types its columns as the docs claim.
+/// Check the column names and types.
 fn assert_movielens_layout(table: &Table) {
     // Every name in the loader's constants reaches a real column.
     assert!(
@@ -45,8 +51,8 @@ fn assert_movielens_layout(table: &Table) {
     assert_eq!(table.n_columns(), 4);
     assert_eq!(table.names().collect::<Vec<_>>(), COLUMN_NAMES);
 
-    // The named constant agrees with the source column order: `rating` is the
-    // third of the four columns.
+    // The named constant agrees with the source column order: `rating` is the third of the 4
+    // columns.
     assert_eq!(MovieLens100k::TARGET, COLUMN_NAMES[2]);
     assert_eq!(
         table.column(MovieLens100k::TARGET).unwrap().name(),
@@ -66,8 +72,8 @@ fn assert_movielens_layout(table: &Table) {
     ));
 }
 
-/// Assert the MovieLens invariants: the four lengths, the identifier ranges, the
-/// rating balance, and the pinned records.
+/// Assert the MovieLens invariants: the 4 lengths, the identifier ranges, the rating balance, and
+/// the pinned records.
 fn assert_movielens_semantics(table: &Table) {
     assert_movielens_layout(table);
 
@@ -134,7 +140,7 @@ fn assert_movielens_semantics(table: &Table) {
         );
     }
 
-    // Every user and every movie of the two ranges appears at least once.
+    // Every user and every movie of the 2 ranges appears at least once.
     assert_eq!(seen_users.len(), MovieLens100k::N_USERS);
     assert_eq!(seen_items.len(), MovieLens100k::N_ITEMS);
 
@@ -168,7 +174,7 @@ fn assert_movielens_semantics(table: &Table) {
 // Verifies that the MovieLens 100K rating log loads with the correct lengths,
 // identifier ranges, and star balance.
 fn test_load_movielens_100k() {
-    let download_dir = "./test_load_movielens_100k"; // the loader creates this directory if it is missing
+    let download_dir = "./test_load_movielens_100k"; // The loader creates the directory if necessary.
 
     let dataset = MovieLens100k::new(download_dir);
     assert_movielens_semantics(dataset.data().unwrap());
@@ -177,8 +183,7 @@ fn test_load_movielens_100k() {
 }
 
 #[test]
-// Verifies that the identifier ranges match the two constants, and that the log
-// keeps the source order rather than a sorted one.
+// Checks the user and movie identifier ranges and the source order of the records.
 fn test_movielens_100k_constants_and_order() {
     let download_dir = "./test_movielens_100k_constants_and_order";
 
@@ -224,7 +229,7 @@ fn test_movielens_100k_no_need_download() {
     let download_dir_path = Path::new(download_dir);
     create_dir_all(download_dir_path).unwrap();
 
-    // The first load primes the cache. The second instance then reuses it.
+    // The first loader caches the file. The second loader uses the cached file.
     MovieLens100k::new(download_dir).data().unwrap();
     assert!(
         file_sha256_matches(
@@ -274,12 +279,12 @@ fn test_movielens_100k_into_data() {
 
     let dataset = MovieLens100k::new(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // into_data() consumed `dataset`. The table is now fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), 4);
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Integer(values)) = table.column_mut("rating").map(|c| c.data_mut()) {
         values[0] = 5;
     }
@@ -299,8 +304,7 @@ fn test_movielens_100k_take_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), 4);
 
-    // After take_data, the instance resets to unloaded but stays usable. The next
-    // access reloads it from the cached file and yields the same length.
+    // `take_data` clears the in-memory table. The next load uses the cached file.
     assert!(!dataset.is_loaded());
     assert_eq!(dataset.data().unwrap().n_samples(), N_SAMPLES);
 
@@ -308,12 +312,12 @@ fn test_movielens_100k_take_data() {
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_movielens_100k_get_data() {
     let download_dir = "./test_movielens_100k_get_data";
 
     let dataset = MovieLens100k::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
     dataset.data().unwrap();
@@ -330,11 +334,10 @@ fn test_movielens_100k_get_data_mut() {
     let download_dir = "./test_movielens_100k_get_data_mut";
 
     let mut dataset = MovieLens100k::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
-    // get_data_mut() clamps the first rating in place, with no clone and no
-    // reload.
+    // `get_data_mut` clamps the first rating in place.
     dataset.data().unwrap();
     if let Some(table) = dataset.get_data_mut()
         && let Some(ColumnData::Integer(values)) = table.column_mut("rating").map(|c| c.data_mut())
@@ -342,7 +345,7 @@ fn test_movielens_100k_get_data_mut() {
         values[0] = 1;
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let ratings = dataset
         .data()
         .unwrap()

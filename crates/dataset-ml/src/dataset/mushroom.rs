@@ -62,7 +62,7 @@ const MUSHROOM_DATA_URL: &str =
 /// The name of the cached Mushroom dataset file.
 const MUSHROOM_FILENAME: &str = "mushroom.csv";
 
-/// The SHA256 hash of the cached Mushroom dataset file (`agaricus-lepiota.data`'s bytes).
+/// The SHA-256 hash of the cached Mushroom dataset file (`agaricus-lepiota.data`'s bytes).
 const MUSHROOM_SHA256: &str = "e65d082030501a3ebcbcd7c9f7c71aa9d28fdfff463bf4cf4716a3fe13ac360e";
 
 /// The name of the dataset.
@@ -110,76 +110,64 @@ const FEATURE_COLUMNS: [(usize, &str); N_FEATURES] = [
 /// The token marking a missing categorical value in the source (only in `stalk-root`).
 const MISSING_TOKEN: &str = "?";
 
-/// A struct that represents the Mushroom dataset with lazy loading.
+/// Loader for the Mushroom dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::mushroom)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// The Mushroom dataset describes hypothetical samples that correspond to 23
-/// species of gilled mushrooms in the Agaricus and Lepiota family. The records
-/// come from *The Audubon Society Field Guide to North American Mushrooms*
-/// (1981). The guide labels each species edible or poisonous. The poisonous label
-/// also covers species of unknown edibility and species not recommended for
-/// eating. The classification task is to predict edibility from 22 categorical
-/// attributes. No simple rule determines the edibility of a mushroom, and this
-/// makes the dataset a difficult classification problem.
+/// The dataset describes hypothetical samples for 23 species of gilled mushrooms in the genera
+/// Agaricus and Lepiota. The records come from *The Audubon Society Field Guide to North American
+/// Mushrooms* (1981). Each species has an edible or poisonous label. The poisonous label includes
+/// mushrooms of unknown edibility and mushrooms the guide advises against eating. The task is to
+/// predict edibility from 22 categorical attributes.
 ///
-/// # Columns
+/// ## Columns
 ///
-/// | Name                        | Type      | Description                          |
-/// |-----------------------------|-----------|----------------------------------------|
-/// | `class`                     | `String`  | `e` = edible, `p` = poisonous        |
-/// | `cap-shape`                 | `String`  | cap shape code                       |
-/// | `cap-surface`               | `String`  | cap surface code                     |
-/// | `cap-color`                 | `String`  | cap color code                       |
-/// | `bruises`                   | `String`  | `t` = bruises, `f` = no bruises      |
-/// | `odor`                      | `String`  | odor code                            |
-/// | `gill-attachment`           | `String`  | gill attachment code                 |
-/// | `gill-spacing`              | `String`  | gill spacing code                    |
-/// | `gill-size`                 | `String`  | `b` = broad, `n` = narrow            |
-/// | `gill-color`                | `String`  | gill color code                      |
-/// | `stalk-shape`               | `String`  | stalk shape code                     |
-/// | `stalk-root`                | `String`  | stalk root code, empty when missing  |
-/// | `stalk-surface-above-ring`  | `String`  | stalk surface above the ring         |
-/// | `stalk-surface-below-ring`  | `String`  | stalk surface below the ring         |
-/// | `stalk-color-above-ring`    | `String`  | stalk color above the ring           |
-/// | `stalk-color-below-ring`    | `String`  | stalk color below the ring           |
-/// | `veil-type`                 | `String`  | veil type code                       |
-/// | `veil-color`                | `String`  | veil color code                      |
-/// | `ring-number`               | `String`  | ring number code                     |
-/// | `ring-type`                 | `String`  | ring type code                       |
-/// | `spore-print-color`         | `String`  | spore print color code               |
-/// | `population`                | `String`  | population code                      |
-/// | `habitat`                   | `String`  | habitat code                         |
+/// | Name | Type | Description |
+/// |------|------|-------------|
+/// | `class` | `String` | `e` = edible, `p` = poisonous |
+/// | `cap-shape` | `String` | cap shape code |
+/// | `cap-surface` | `String` | cap surface code |
+/// | `cap-color` | `String` | cap color code |
+/// | `bruises` | `String` | `t` = bruises, `f` = no bruises |
+/// | `odor` | `String` | odor code |
+/// | `gill-attachment` | `String` | gill attachment code |
+/// | `gill-spacing` | `String` | gill spacing code |
+/// | `gill-size` | `String` | `b` = broad, `n` = narrow |
+/// | `gill-color` | `String` | gill color code |
+/// | `stalk-shape` | `String` | stalk shape code |
+/// | `stalk-root` | `String` | stalk root code, empty when missing |
+/// | `stalk-surface-above-ring` | `String` | stalk surface above the ring |
+/// | `stalk-surface-below-ring` | `String` | stalk surface below the ring |
+/// | `stalk-color-above-ring` | `String` | stalk color above the ring |
+/// | `stalk-color-below-ring` | `String` | stalk color below the ring |
+/// | `veil-type` | `String` | veil type code |
+/// | `veil-color` | `String` | veil color code |
+/// | `ring-number` | `String` | ring number code |
+/// | `ring-type` | `String` | ring type code |
+/// | `spore-print-color` | `String` | spore print color code |
+/// | `population` | `String` | population code |
+/// | `habitat` | `String` | habitat code |
 ///
-/// Every value is a single-letter code. The source designates the 22
-/// attributes as the inputs ([`Mushroom::FEATURE_NAMES`]) and `class` as the
-/// label ([`Mushroom::TARGET`]).
+/// [`Mushroom::FEATURE_NAMES`] names the 22 attributes. [`Mushroom::TARGET`] names the edibility
+/// label.
+/// Each stored value is a letter code or an empty string. The source uses `?` for 2,480 missing
+/// `stalk-root` values.
+/// The loader replaces those values with empty strings.
 ///
-/// Missing values:
-/// - The source marks a missing value with `?`. Only `stalk-root` holds this
-///   token, in 2,480 samples. The loader stores an empty string `""` for it.
+/// ## Citation
 ///
-/// See more information at <https://archive.ics.uci.edu/dataset/73/mushroom>.
-///
-/// # Citation
-///
-/// Mushroom (1987). UCI Machine Learning Repository.
+/// "Mushroom" (1987). UCI Machine Learning Repository.
 /// <https://doi.org/10.24432/C5959T>
 ///
-/// # Thread Safety
+/// # Examples
 ///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::Mushroom;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./mushroom";
 ///
 /// let mut dataset = Mushroom::new(download_dir);
@@ -188,16 +176,12 @@ const MISSING_TOKEN: &str = "?";
 /// assert_eq!(table.n_samples(), 8124);
 /// assert_eq!(table.n_columns(), 23);
 ///
-/// // Every feature is a string, so reach each one by name.
 /// let cap_shape = table.column("cap-shape").unwrap().as_string().unwrap();
 /// assert_eq!(cap_shape.len(), 8124);
 ///
-/// // Reach the label column by name.
 /// let class = table.column(Mushroom::TARGET).unwrap().as_string().unwrap();
 /// assert_eq!(class.len(), 8124);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("cap-shape") {
 ///         if let dataset_ml::ColumnData::String(values) = column.data_mut() {
@@ -207,18 +191,15 @@ const MISSING_TOKEN: &str = "?";
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 8124);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 8124);
 /// ```
 #[derive(Debug)]
 pub struct Mushroom {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -253,9 +234,6 @@ impl Mushroom {
     pub const TARGET: &'static str = "class";
 
     /// Create a new Mushroom instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -303,7 +281,7 @@ impl Mushroom {
         for (idx, result) in rdr.records().enumerate() {
             let record =
                 result.map_err(|e| DatasetError::csv_read_error(MUSHROOM_DATASET_NAME, e))?;
-            let line_num = idx + 1; // headerless file, lines are 1-indexed
+            let line_num = idx + 1; // Count records from 1.
 
             // The source file can end with a trailing newline. The check below
             // skips the resulting blank line.
@@ -359,68 +337,62 @@ impl Mushroom {
         Table::new(MUSHROOM_DATASET_NAME, columns)
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 8,124 samples and 23
-    ///   columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File I/O operations fail
-    /// - Data format is invalid (wrong number of columns, an empty label)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`Mushroom::data`], this method never runs the loader. If the data
-    /// has not loaded yet, it returns `None` instead of downloading and parsing
-    /// it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`Mushroom::data`] or
-    /// [`Mushroom::get_data`] see them.
-    ///
-    /// Like [`Mushroom::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`Mushroom::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 8,124 samples and 23 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -429,19 +401,23 @@ impl Mushroom {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 8,124 samples and 23 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

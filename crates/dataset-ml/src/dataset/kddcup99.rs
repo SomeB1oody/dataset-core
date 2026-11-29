@@ -1,18 +1,14 @@
 //! KDD Cup 1999 network-intrusion dataset.
 //!
-//! The KDD Cup 1999 dataset is for network-intrusion detection. It is identical
-//! to what scikit-learn exposes through `fetch_kddcup99`. Each sample is a single
-//! network connection described by 41 features. The task is to classify the
-//! connection as `normal.` traffic or as one of 22 attack types.
+//! Each record describes 1 network connection with 41 features.
+//! Each label identifies normal traffic or 1 of 22 attack types.
 //!
-//! Like scikit-learn, this loader has two partitions:
-//! - [`Kddcup99::new`](crate::Kddcup99::new): the **10% subset** (494,021
-//!   samples), scikit-learn's default (`fetch_kddcup99(percent10=True)`).
-//! - [`Kddcup99::new_full`](crate::Kddcup99::new_full): the **full set**
-//!   (4,898,431 samples), `fetch_kddcup99(percent10=False)`.
+//! The loader supports 2 partitions.
 //!
-//! Both partitions share the same 42 columns and the same 23 connection
-//! classes. They differ only in sample count and in the upstream source file.
+//! - [`Kddcup99::new`](crate::Kddcup99::new) selects the 10% subset (494,021 samples).
+//! - [`Kddcup99::new_full`](crate::Kddcup99::new_full) selects the full set (4,898,431 samples).
+//!
+//! Both partitions have the same 42 columns and 23 connection classes.
 //!
 //! **Columns (42):**
 //!
@@ -40,8 +36,8 @@
 //! | `num_outbound_cmds` | `Numeric` | number of outbound commands in an FTP session |
 //! | `is_host_login` | `Numeric` | `1` if the login belongs to the host list |
 //! | `is_guest_login` | `Numeric` | `1` if the login is a guest login |
-//! | `count` | `Numeric` | connections to the same host in the past two seconds |
-//! | `srv_count` | `Numeric` | connections to the same service in the past two seconds |
+//! | `count` | `Numeric` | connections to the same host in the past 2 seconds |
+//! | `srv_count` | `Numeric` | connections to the same service in the past 2 seconds |
 //! | `serror_rate` | `Numeric` | fraction of those connections with a SYN error |
 //! | `srv_serror_rate` | `Numeric` | fraction of the same-service connections with a SYN error |
 //! | `rerror_rate` | `Numeric` | fraction of those connections with a REJ error |
@@ -69,9 +65,8 @@
 //!
 //! **Missing values:** none.
 //!
-//! **Source:** UCI KDD Archive, via the gzip-compressed mirrors that
-//! scikit-learn's `fetch_kddcup99` downloads (`kddcup.data_10_percent.gz` for the
-//! subset, `kddcup.data.gz` for the full set).
+//! **Source:** UCI KDD Archive.
+//! The gzip files are `kddcup.data_10_percent.gz` and `kddcup.data.gz`.
 //! <https://kdd.ics.uci.edu/databases/kddcup99/kddcup99.html>
 //!
 //! **Note on size:** the full set is large. Its decompressed source file is about
@@ -89,26 +84,20 @@ use std::fs::File;
 
 /// Which KDD Cup 1999 partition to load.
 ///
-/// This mirrors scikit-learn's `fetch_kddcup99(percent10=…)` switch: the default
-/// is the 10% subset ([`Kddcup99::new`]), and the full set is opt-in
-/// ([`Kddcup99::new_full`]). The two variants are distinct upstream files, each
-/// with its own URL, sample count, and pinned SHA-256. The loader caches each
-/// under a distinct filename, so both can exist in the same storage directory.
+/// Each partition has its own source URL, hash, and cache filename.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kddcup99Subset {
-    /// The 10% subset (494,021 samples), scikit-learn's default.
+    /// The 10% subset (494,021 samples).
     Percent10,
     /// The full set (4,898,431 samples).
     Full,
 }
 
 impl Kddcup99Subset {
-    /// The gzip-compressed source URL (the figshare mirror scikit-learn uses).
+    /// URL of the gzip file on Figshare.
     const fn url(self) -> &'static str {
         match self {
-            // ARCHIVE_10_PERCENT in scikit-learn's `_kddcup99.py`.
             Kddcup99Subset::Percent10 => "https://ndownloader.figshare.com/files/5976042",
-            // ARCHIVE in scikit-learn's `_kddcup99.py`.
             Kddcup99Subset::Full => "https://ndownloader.figshare.com/files/5976045",
         }
     }
@@ -131,7 +120,7 @@ impl Kddcup99Subset {
         }
     }
 
-    /// The SHA256 hash of the **decompressed** dataset file (not the `.gz`,
+    /// The SHA-256 hash of the **decompressed** dataset file (not the `.gz`,
     /// because the cached file is the decompressed one).
     const fn sha256(self) -> &'static str {
         match self {
@@ -176,7 +165,7 @@ const N_FEATURES: usize = N_STRING_FEATURES + N_NUMERIC_FEATURES;
 const LABEL_COLUMN: usize = 41;
 
 /// The numeric columns, as `(source column index, name)`. These are every column
-/// except the three categorical ones (indices 1, 2, 3) and the label (index 41).
+/// except the 3 categorical ones (indices 1, 2, 3) and the label (index 41).
 const NUMERIC_COLUMNS: [(usize, &str); N_NUMERIC_FEATURES] = [
     (0, "duration"),
     (4, "src_bytes"),
@@ -218,32 +207,27 @@ const NUMERIC_COLUMNS: [(usize, &str); N_NUMERIC_FEATURES] = [
     (40, "dst_host_srv_rerror_rate"),
 ];
 
-/// A struct that represents the KDD Cup 1999 dataset with lazy loading.
+/// Loader for the KDD Cup 1999 dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
-///
-/// Construct it with [`Kddcup99::new`] for scikit-learn's default 10% subset
-/// (494,021 samples), or with [`Kddcup99::new_full`] for the full set
-/// (4,898,431 samples). Both share the columns below and differ only in sample
-/// count.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::kddcup99)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// The KDD Cup 1999 dataset was built from the DARPA 1998 intrusion-detection
-/// evaluation. Each sample is a network connection summarized by 41 features.
-/// The source labels each sample `normal.` or as one of 22 attack types. The
-/// attack types fall into four categories: DoS, R2L, U2R, and probing. This is
-/// the same data scikit-learn exposes through `fetch_kddcup99`.
+/// The dataset comes from the DARPA 1998 intrusion detection evaluation. Each sample is a network
+/// connection with 41 features. The source labels a connection `normal.` or gives 1 of 22 attack
+/// types. The 4 attack categories are denial of service, remote to local, user to root, and
+/// probing.
 ///
-/// # Columns
+/// ## Columns
 ///
 /// | Name | Type | Description |
 /// |------|------|-------------|
 /// | `duration` | `Numeric` | length of the connection in seconds |
 /// | `protocol_type` | `String` | `tcp`, `udp`, or `icmp` |
-/// | `service` | `String` | destination service, one of about 70 values, such as `http` |
-/// | `flag` | `String` | connection status flag, one of 11 values, such as `SF` |
+/// | `service` | `String` | destination service, such as `http` or `smtp` |
+/// | `flag` | `String` | connection status flag, such as `SF`, `S0`, or `REJ` |
 /// | `src_bytes` | `Numeric` | bytes sent from the source to the destination |
 /// | `dst_bytes` | `Numeric` | bytes sent from the destination to the source |
 /// | `land` | `Numeric` | `1` if the source and destination address and port are equal |
@@ -262,8 +246,8 @@ const NUMERIC_COLUMNS: [(usize, &str); N_NUMERIC_FEATURES] = [
 /// | `num_outbound_cmds` | `Numeric` | number of outbound commands in an FTP session |
 /// | `is_host_login` | `Numeric` | `1` if the login belongs to the host list |
 /// | `is_guest_login` | `Numeric` | `1` if the login is a guest login |
-/// | `count` | `Numeric` | connections to the same host in the past two seconds |
-/// | `srv_count` | `Numeric` | connections to the same service in the past two seconds |
+/// | `count` | `Numeric` | connections to the same host in the past 2 seconds |
+/// | `srv_count` | `Numeric` | connections to the same service in the past 2 seconds |
 /// | `serror_rate` | `Numeric` | fraction of those connections with a SYN error |
 /// | `srv_serror_rate` | `Numeric` | fraction of the same-service connections with a SYN error |
 /// | `rerror_rate` | `Numeric` | fraction of those connections with a REJ error |
@@ -283,57 +267,45 @@ const NUMERIC_COLUMNS: [(usize, &str); N_NUMERIC_FEATURES] = [
 /// | `dst_host_srv_rerror_rate` | `Numeric` | fraction of the same-service connections with a REJ error |
 /// | `label` | `String` | connection class, with the trailing period, such as `normal.` |
 ///
-/// The source designates the 41 connection features as the inputs
-/// ([`Kddcup99::FEATURE_NAMES`]) and `label` as the label ([`Kddcup99::TARGET`]).
+/// [`Kddcup99::FEATURE_NAMES`] names the 41 connection features. [`Kddcup99::TARGET`] names the
+/// `class` label.
+/// The loader keeps the source column order and preserves the final period in each label.
+/// The dataset has 23 labels and no missing values.
 ///
-/// The columns keep the source column order. The `label` column holds the class
-/// exactly as the source distributes it, **including the trailing period** (for
-/// example `"normal."`, `"smurf."`, `"neptune."`). This matches scikit-learn's
-/// `fetch_kddcup99` target. There are 23 distinct values (`normal.` plus 22
-/// attack types).
+/// ## Subsets
 ///
-/// Missing values: none.
+/// - [`Kddcup99::new`] selects the 10% subset, which has 494,021 samples.
+/// - [`Kddcup99::new_full`] selects the full dataset, which has 4,898,431 samples.
 ///
-/// See more information at
+/// The decompressed full dataset is about 743 MB. The parsed table uses several gigabytes of
+/// memory.
+///
+/// ## Citation
+///
+/// "KDD Cup 1999 Data." UCI KDD Archive, 1999.
 /// <https://kdd.ics.uci.edu/databases/kddcup99/kddcup99.html>
 ///
-/// # Citation
+/// # Examples
 ///
-/// "KDD Cup 1999 Data," UCI KDD Archive, 1999. \[Online\].
-/// Available: <https://kdd.ics.uci.edu/databases/kddcup99/kddcup99.html>
-///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::Kddcup99;
 ///
-/// let download_dir = "./kddcup99"; // the loader creates the directory if it does not exist
+/// let download_dir = "./kddcup99"; // The loader creates the directory if necessary.
 ///
-/// // `new` loads the 10% subset (494,021 samples). Use `new_full` for the
-/// // full 4,898,431-sample set with the same columns.
 /// let mut dataset = Kddcup99::new(download_dir);
 /// let table = dataset.data().unwrap();
 ///
 /// assert_eq!(table.n_samples(), 494021);
 /// assert_eq!(table.n_columns(), 42);
 ///
-/// // The 41 features mix types. Read a string feature by name.
 /// let protocol_type = table.column("protocol_type").unwrap().as_string().unwrap();
 /// assert_eq!(protocol_type.len(), 494021);
 ///
-/// // Reach one column by name.
 /// let duration = table.column("duration").unwrap().as_numeric().unwrap();
 /// assert_eq!(duration.len(), 494021);
 /// let label = table.column(Kddcup99::TARGET).unwrap().as_string().unwrap();
 /// assert_eq!(label.len(), 494021);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("duration") {
 ///         if let dataset_ml::ColumnData::Numeric(values) = column.data_mut() {
@@ -343,18 +315,15 @@ const NUMERIC_COLUMNS: [(usize, &str); N_NUMERIC_FEATURES] = [
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 494021);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 494021);
 /// ```
 #[derive(Debug)]
 pub struct Kddcup99 {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -407,14 +376,7 @@ impl Kddcup99 {
     /// The column the source designates as the label.
     pub const TARGET: &'static str = "label";
 
-    /// Create a new Kddcup99 instance for the **10% subset** without loading data.
-    ///
-    /// This matches scikit-learn's default `fetch_kddcup99(percent10=True)`: the
-    /// 494,021-sample subset. For the full 4,898,431-sample set, use
-    /// [`Kddcup99::new_full`].
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
+    /// Create a loader for the 494,021 samples in the 10% subset.
     ///
     /// # Parameters
     ///
@@ -422,22 +384,12 @@ impl Kddcup99 {
     ///
     /// # Returns
     ///
-    /// - `Self` - `Kddcup99` instance (10% subset) ready for lazy loading.
+    /// - `Self` - A loader with an empty cache.
     pub fn new(storage_dir: &str) -> Self {
         Self::with_subset(storage_dir, Kddcup99Subset::Percent10)
     }
 
-    /// Create a new Kddcup99 instance for the **full set** without loading data.
-    ///
-    /// This matches scikit-learn's `fetch_kddcup99(percent10=False)`: the full
-    /// 4,898,431-sample set. For the smaller default subset, use [`Kddcup99::new`].
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
-    ///
-    /// **Note:** the full set is large. The decompressed source is about 743 MB.
-    /// The parsed table takes several gigabytes of memory. Loading it takes
-    /// noticeable time and memory.
+    /// Create a loader for the 4,898,431 samples in the full set.
     ///
     /// # Parameters
     ///
@@ -445,14 +397,17 @@ impl Kddcup99 {
     ///
     /// # Returns
     ///
-    /// - `Self` - `Kddcup99` instance (full set) ready for lazy loading.
+    /// - `Self` - A loader with an empty cache.
+    ///
+    /// # Performance
+    ///
+    /// The decompressed file uses about 743 MB of disk space.
+    /// The table uses several gigabytes of memory.
     pub fn new_full(storage_dir: &str) -> Self {
         Self::with_subset(storage_dir, Kddcup99Subset::Full)
     }
 
-    /// Create a Kddcup99 instance bound to a specific source partition. The loader
-    /// closure captures the chosen subset, so `load_data` knows which upstream
-    /// file (URL, cached filename, SHA-256, sample count) to use.
+    /// Create a loader for the selected source partition.
     fn with_subset(storage_dir: &str, subset: Kddcup99Subset) -> Self {
         Kddcup99 {
             dataset: Dataset::new(storage_dir, move |dir| Self::load_data(dir, subset)),
@@ -485,10 +440,7 @@ impl Kddcup99 {
             },
         )?;
 
-        // `kddcup.data` is a headerless comma-separated file: every line is a
-        // record of 41 features (3 categorical + 38 numeric) followed by the label.
-        // The schema mixes string and numeric columns, so the loader parses raw
-        // positional `StringRecord`s instead of deserializing into a named struct.
+        // The CSV file has no header. Read text and numeric fields by position.
         let file = File::open(&file_path)?;
         let mut rdr = ReaderBuilder::new().has_headers(false).from_reader(file);
 
@@ -508,7 +460,7 @@ impl Kddcup99 {
         for (idx, result) in rdr.records().enumerate() {
             let record =
                 result.map_err(|e| DatasetError::csv_read_error(KDDCUP99_DATASET_NAME, e))?;
-            let line_num = idx + 1; // headerless file, lines are 1-indexed
+            let line_num = idx + 1; // Count records from 1.
 
             if record.len() != N_COLUMNS {
                 return Err(DatasetError::invalid_column_count(
@@ -572,69 +524,72 @@ impl Kddcup99 {
         )
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 42 columns. It holds 494,021
-    ///   samples for the 10% subset, or 4,898,431 samples for the full set.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File decompression or I/O operations fail
-    /// - Data format is invalid (wrong number of columns, unparseable values, or empty label)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if decompression fails.
+    ///
+    /// # Performance
+    ///
+    /// The full dataset takes several gigabytes of memory to load.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`Kddcup99::data`], this method never runs the loader. If the data
-    /// has not loaded yet, it returns `None` instead of downloading and parsing
-    /// it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`Kddcup99::data`] or
-    /// [`Kddcup99::get_data`] see them.
-    ///
-    /// Like [`Kddcup99::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`Kddcup99::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 42 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, parsing, or an
-    /// empty label).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if decompression fails.
+    ///
+    /// # Performance
+    ///
+    /// The full dataset takes several gigabytes of memory to load.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -643,20 +598,28 @@ impl Kddcup99 {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 42 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, parsing, or an
-    /// empty label).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if decompression fails.
+    ///
+    /// # Performance
+    ///
+    /// The full dataset takes several gigabytes of memory to load.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

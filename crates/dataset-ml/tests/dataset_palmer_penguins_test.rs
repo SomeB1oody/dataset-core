@@ -1,5 +1,11 @@
+//! Integration tests for the Palmer Penguins dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -20,7 +26,7 @@ const PENGUINS_SHA256: &str = "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24
 /// Number of samples.
 const N_SAMPLES: usize = 344;
 
-/// The eight column names, in source order.
+/// The 8 column names, in source order.
 const COLUMN_NAMES: [&str; 8] = [
     "species",
     "island",
@@ -44,7 +50,7 @@ const NUMERIC_NAMES: [&str; 5] = [
 /// The text columns, in source order.
 const STRING_NAMES: [&str; 3] = ["species", "island", "sex"];
 
-/// The four measurement columns. Each one misses the same two samples.
+/// The 4 measurement columns. The same 2 samples lack all 4 measurements.
 const MEASUREMENT_NAMES: [&str; 4] = [
     "bill_length_mm",
     "bill_depth_mm",
@@ -52,12 +58,12 @@ const MEASUREMENT_NAMES: [&str; 4] = [
     "body_mass_g",
 ];
 
-/// Read one numeric column by name.
+/// Read 1 numeric column by name.
 fn numeric<'a>(table: &'a Table, name: &str) -> &'a Array1<f64> {
     table.column(name).unwrap().as_numeric().unwrap()
 }
 
-/// Read one text column by name.
+/// Read 1 text column by name.
 fn text<'a>(table: &'a Table, name: &str) -> &'a Array1<String> {
     table.column(name).unwrap().as_string().unwrap()
 }
@@ -71,9 +77,8 @@ fn counts(values: &Array1<String>) -> HashMap<&str, usize> {
     result
 }
 
-/// Assert the Palmer Penguins invariants: the column layout, the types, the
-/// domains, the class balance, the missing values, and the pinned
-/// first and last records.
+/// Check column names, types, value ranges, class counts, and missing values. Check the values of
+/// the first and last records.
 fn assert_penguins_semantics(table: &Table) {
     // Every name in the loader's constants reaches a real column.
     for name in PalmerPenguins::FEATURE_NAMES {
@@ -118,7 +123,7 @@ fn assert_penguins_semantics(table: &Table) {
         }
     }
 
-    // One target, six features, and one time column.
+    // 1 target, 6 features, and 1 time column.
     assert_eq!(PalmerPenguins::FEATURE_NAMES.len(), 6);
     let non_feature_names: Vec<&str> = COLUMN_NAMES
         .iter()
@@ -127,7 +132,7 @@ fn assert_penguins_semantics(table: &Table) {
         .collect();
     assert_eq!(non_feature_names, vec![PalmerPenguins::TARGET, "year"]);
 
-    // Two of the six features are text.
+    // 2 of the 6 features are text.
     let text_feature_names: Vec<&str> = PalmerPenguins::FEATURE_NAMES
         .into_iter()
         .filter(|name| STRING_NAMES.contains(name))
@@ -137,7 +142,7 @@ fn assert_penguins_semantics(table: &Table) {
         assert_eq!(text(table, name).len(), N_SAMPLES);
     }
 
-    // The target names one of the three known species, and all three appear.
+    // The target names one of the 3 known species, and all 3 appear.
     let species = text(table, PalmerPenguins::TARGET);
     for (row, value) in species.iter().enumerate() {
         assert!(
@@ -153,8 +158,8 @@ fn assert_penguins_semantics(table: &Table) {
     assert_eq!(species_counts["Chinstrap"], 68);
     assert_eq!(species_counts["Gentoo"], 124);
 
-    // `island` names one of the three known islands, or it is empty. An empty
-    // string marks a missing value.
+    // `island` names one of the 3 known islands, or it is empty. An empty string marks a missing
+    // value.
     let island = text(table, "island");
     for (row, value) in island.iter().enumerate() {
         assert!(
@@ -208,7 +213,7 @@ fn assert_penguins_semantics(table: &Table) {
         "expected at least one NaN from the dataset's missing values"
     );
 
-    // The same two samples miss all four measurements.
+    // The same 2 samples miss all 4 measurements.
     for name in MEASUREMENT_NAMES {
         let values = numeric(table, name);
         let missing: Vec<usize> = values
@@ -220,7 +225,7 @@ fn assert_penguins_semantics(table: &Table) {
         assert_eq!(missing, vec![3, 271], "{name} misses samples 3 and 271");
     }
 
-    // The study covers three years.
+    // The study covers 3 years.
     let year = numeric(table, "year");
     for (row, &value) in year.iter().enumerate() {
         assert!(
@@ -260,7 +265,7 @@ fn assert_penguins_semantics(table: &Table) {
 // Verifies that the Palmer Penguins dataset loads with the correct column
 // layout, class balance, and missing values.
 fn test_load_palmer_penguins() {
-    let download_dir = "./test_load_palmer_penguins"; // the code creates the directory if it does not exist
+    let download_dir = "./test_load_palmer_penguins"; // The loader creates the directory if necessary.
 
     let dataset = PalmerPenguins::new(download_dir);
     assert_penguins_semantics(dataset.data().unwrap());
@@ -291,7 +296,7 @@ fn test_palmer_penguins_no_need_download() {
 
     download_to(PENGUINS_URL, download_dir_path, None).unwrap();
 
-    // this call uses the cached dataset instead of downloading it again
+    // The loader uses the cached file.
     let dataset = PalmerPenguins::new(download_dir);
     assert_eq!(dataset.data().unwrap().n_samples(), N_SAMPLES);
 
@@ -311,7 +316,7 @@ fn test_palmer_penguins_overwrite() {
         fake.write_all(b"fake data").unwrap();
     }
 
-    // this call replaces the fake file with the real dataset
+    // The loader replaces the corrupt cached file with the dataset.
     let dataset = PalmerPenguins::new(download_dir);
     assert_eq!(dataset.data().unwrap().n_samples(), N_SAMPLES);
 
@@ -327,11 +332,11 @@ fn test_palmer_penguins_into_data() {
 
     let dataset = PalmerPenguins::new(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // into_data() consumed `dataset`. The table is now fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_penguins_semantics(&table);
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Numeric(values)) =
         table.column_mut("bill_length_mm").map(|c| c.data_mut())
     {
@@ -359,8 +364,7 @@ fn test_palmer_penguins_take_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), 8);
 
-    // After take_data, the instance resets to unloaded but stays usable. The next
-    // access reloads it from the cached file.
+    // `take_data` clears the in-memory table. The next load uses the cached file.
     assert!(!dataset.is_loaded());
     assert_penguins_semantics(dataset.data().unwrap());
 
@@ -368,15 +372,15 @@ fn test_palmer_penguins_take_data() {
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_palmer_penguins_get_data() {
     let download_dir = "./test_palmer_penguins_get_data";
 
     let dataset = PalmerPenguins::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
-    // After loading, get_data() returns the cached reference.
+    // After a load, `get_data` returns a reference to the cached table.
     dataset.data().unwrap();
     let table = dataset.get_data().unwrap();
     assert_eq!(table.n_samples(), N_SAMPLES);
@@ -391,10 +395,10 @@ fn test_palmer_penguins_get_data_mut() {
     let download_dir = "./test_palmer_penguins_get_data_mut";
 
     let mut dataset = PalmerPenguins::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
-    // The mutation happens in place. It needs no clone and no reload.
+    // The caller edits the cached table in place.
     dataset.data().unwrap();
     if let Some(table) = dataset.get_data_mut()
         && let Some(ColumnData::Numeric(values)) =
@@ -403,7 +407,7 @@ fn test_palmer_penguins_get_data_mut() {
         values[0] = 99.0;
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(
         table

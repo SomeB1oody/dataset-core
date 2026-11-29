@@ -1,5 +1,12 @@
+//! Integration tests for the Fashion-MNIST dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! They also check the image layout and the train, test, and combined subsets.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -11,7 +18,7 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// SHA256 of the cached (decompressed) test-partition image file.
+/// SHA-256 of the cached (decompressed) test-partition image file.
 const TEST_IMAGES_SHA256: &str = "5b4141f0afbad91edebe8549f8fcffe087ea10ca49f1dbef5c9a5cd8815ce37b";
 
 /// Cache filename of the decompressed test-partition image file.
@@ -29,10 +36,10 @@ const N_TEST: usize = 10_000;
 /// Number of images in both partitions together.
 const N_ALL: usize = 70_000;
 
-/// Number of pixels per image (28 × 28).
+/// Number of pixels per image (28 x 28).
 const N_PIXELS: usize = 784;
 
-/// The two column names, in source order.
+/// The 2 column names, in source order.
 const COLUMN_NAMES: [&str; 2] = ["pixels", "class"];
 
 /// Images per class in the training partition. The source balances the classes
@@ -72,8 +79,7 @@ fn pixel_sum(pixels: &Array2<u8>) -> u64 {
     pixels.iter().map(|&pixel| u64::from(pixel)).sum()
 }
 
-/// Assert the column layout the documentation claims: the names, the named
-/// constants, and the column types.
+/// Check the column names, types, and loader constants.
 fn assert_fashion_columns(table: &Table) {
     assert_eq!(table.n_columns(), 2);
     assert_eq!(table.names().collect::<Vec<_>>(), COLUMN_NAMES);
@@ -140,7 +146,7 @@ fn test_fashion_mnist_class_names() {
 // Verifies that the Fashion-MNIST training partition loads with the correct
 // column layout, shapes, exact class balance, and pinned pixel values.
 fn test_load_fashion_mnist() {
-    let download_dir = "./test_load_fashion_mnist"; // the loader creates this directory if it is missing
+    let download_dir = "./test_load_fashion_mnist"; // The loader creates the directory if necessary.
 
     let dataset = FashionMnist::new(download_dir);
     let table = dataset.data().unwrap();
@@ -187,8 +193,8 @@ fn test_load_fashion_mnist() {
 }
 
 #[test]
-// Verifies that a 28x28 view of the pixels column reads the same bytes as the
-// flat rows, and that the feature matrix holds the same pixels as `f64`.
+// Checks that the 28 x 28 image view and the flat pixel rows match. The numeric feature matrix
+// stores the same values as `f64`.
 fn test_fashion_mnist_images_view() {
     let download_dir = "./test_fashion_mnist_images_view";
 
@@ -313,7 +319,7 @@ fn test_fashion_mnist_shares_dir_with_mnist() {
     assert!(download_dir_path.join(TEST_IMAGES_FILENAME).exists());
     assert!(download_dir_path.join("t10k-images-idx3-ubyte").exists());
 
-    // Neither load overwrote the other: the two datasets hold different bytes.
+    // Neither load overwrote the other: the 2 datasets hold different bytes.
     let mnist_pixels = mnist_table.column("pixels").unwrap().as_bytes().unwrap();
     assert_eq!(pixel_sum(pixels_of(fashion_table)), TEST_PIXEL_SUM);
     assert_ne!(pixel_sum(mnist_pixels), TEST_PIXEL_SUM);
@@ -340,7 +346,7 @@ fn test_fashion_mnist_no_need_download() {
     let download_dir_path = Path::new(download_dir);
     create_dir_all(download_dir_path).unwrap();
 
-    // The first load primes the cache. The second instance then reuses it.
+    // The first loader caches the file. The second loader uses the cached file.
     FashionMnist::new_test(download_dir).data().unwrap();
     assert!(
         file_sha256_matches(
@@ -365,8 +371,8 @@ fn test_fashion_mnist_overwrite() {
     let download_dir_path = Path::new(download_dir);
     create_dir_all(download_dir_path).unwrap();
     {
-        // A short fake file cannot even hold an IDX header. The SHA256 check
-        // must reject it before the parser reads it.
+        // A short fake file cannot even hold an IDX header. The SHA-256 check must reject it
+        // before the parser reads it.
         let mut fake_images = File::create(download_dir_path.join(TEST_IMAGES_FILENAME)).unwrap();
         fake_images.write_all(b"fake data").unwrap();
         let mut fake_labels = File::create(download_dir_path.join(TEST_LABELS_FILENAME)).unwrap();
@@ -394,14 +400,14 @@ fn test_fashion_mnist_into_data() {
 
     let dataset = FashionMnist::new_test(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // into_data() consumed `dataset`. The table is now fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_fashion_columns(&table);
     assert_eq!(table.n_samples(), N_TEST);
     assert_eq!(pixels_of(&table).shape(), &[N_TEST, N_PIXELS]);
     assert_eq!(classes_of(&table).len(), N_TEST);
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Bytes(values)) = table.column_mut("pixels").map(|c| c.data_mut()) {
         values[[0, 0]] = 255;
     }
@@ -421,8 +427,7 @@ fn test_fashion_mnist_take_data() {
     assert_eq!(pixels_of(&table).shape(), &[N_TEST, N_PIXELS]);
     assert_eq!(classes_of(&table).len(), N_TEST);
 
-    // After take_data, the instance resets to unloaded but stays usable. The next
-    // access reloads it from the cached file and yields the same shapes.
+    // `take_data` clears the in-memory table. The next load uses the cached files.
     let table = dataset.data().unwrap();
     assert_eq!(pixels_of(table).shape(), &[N_TEST, N_PIXELS]);
     assert_eq!(classes_of(table).len(), N_TEST);
@@ -431,12 +436,12 @@ fn test_fashion_mnist_take_data() {
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_fashion_mnist_get_data() {
     let download_dir = "./test_fashion_mnist_get_data";
 
     let dataset = FashionMnist::new_test(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
     dataset.data().unwrap();
@@ -453,11 +458,10 @@ fn test_fashion_mnist_get_data_mut() {
     let download_dir = "./test_fashion_mnist_get_data_mut";
 
     let mut dataset = FashionMnist::new_test(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
-    // get_data_mut() binarizes the first image in place, with no clone and no
-    // reload.
+    // `get_data_mut` binarizes the first image in place.
     dataset.data().unwrap();
     if let Some(table) = dataset.get_data_mut()
         && let Some(ColumnData::Bytes(values)) = table.column_mut("pixels").map(|c| c.data_mut())
@@ -467,7 +471,7 @@ fn test_fashion_mnist_get_data_mut() {
         }
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let pixels = pixels_of(dataset.data().unwrap());
     assert!(
         pixels.row(0).iter().all(|&pixel| pixel <= 1),

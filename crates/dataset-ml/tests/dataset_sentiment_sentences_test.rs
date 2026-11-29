@@ -1,5 +1,11 @@
+//! Integration tests for the Sentiment Sentences dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -9,18 +15,17 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// SHA256 of the cached Sentiment Labelled Sentences file (`sentiment_sentences.csv`).
+/// SHA-256 of the cached Sentiment Labelled Sentences file (`sentiment_sentences.csv`).
 const SENTIMENT_SENTENCES_SHA256: &str =
     "3a6aac64fa37c8075d49678cd73140eaa70a95c984d540ddf93ec7b021e05725";
 
 /// The Sentiment Labelled Sentences dataset has this many samples.
 const N_SAMPLES: usize = 3_000;
 
-/// The three column names, in source order.
+/// The 3 column names, in source order.
 const COLUMN_NAMES: [&str; 3] = ["text", "source", "label"];
 
-/// Assert the column layout the documentation states: one text feature, one
-/// string metadata column, and one string target.
+/// Check the column layout for 1 text feature, 1 string metadata column, and 1 string target.
 fn assert_sentiment_sentences_schema(table: &Table) {
     // Every name in the loader's constants reaches a real column.
     for name in SentimentSentences::FEATURE_NAMES {
@@ -54,9 +59,9 @@ fn assert_sentiment_sentences_schema(table: &Table) {
     assert!(matches!(label.data(), ColumnData::String(_)));
 }
 
-/// Checks the Sentiment Labelled Sentences invariants: the column layout, the
-/// sample count, and the two sentiment classes. It also checks the three sources
-/// with their exact balanced counts and the non-empty sentence texts.
+/// Checks the Sentiment Labelled Sentences invariants: the column layout, the sample count, and
+/// the 2 sentiment classes. It also checks the 3 sources with their exact balanced counts and the
+/// non-empty sentence texts.
 fn assert_sentiment_sentences_semantics(table: &Table) {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_sentiment_sentences_schema(table);
@@ -107,8 +112,8 @@ fn assert_sentiment_sentences_semantics(table: &Table) {
         assert!(!text.is_empty(), "texts[{i}] should not be empty");
     }
 
-    // The first record is a known negative Amazon sentence. The loader combines the
-    // three per-site files with Amazon first. This order matches the pinned SHA-256.
+    // The first record is a known negative Amazon sentence. The loader combines the 3 per-site
+    // files with Amazon first. This order matches the pinned SHA-256.
     assert_eq!(sources[0], "amazon");
     assert_eq!(labels[0], "negative");
     assert!(
@@ -120,7 +125,7 @@ fn assert_sentiment_sentences_semantics(table: &Table) {
 
 #[test]
 fn test_load_sentiment_sentences() {
-    let download_dir = "./test_load_sentiment_sentences"; // if the directory does not exist, the code creates it
+    let download_dir = "./test_load_sentiment_sentences"; // The loader creates the directory if necessary.
 
     let dataset = SentimentSentences::new(download_dir);
     assert_sentiment_sentences_semantics(dataset.data().unwrap());
@@ -134,8 +139,8 @@ fn test_sentiment_sentences_no_need_download() {
     let download_dir_path = Path::new(download_dir);
     create_dir_all(download_dir_path).unwrap();
 
-    // The first load downloads, extracts, and combines the three per-site files
-    // into the cache. The next instance then reuses the combined file.
+    // The first load downloads, extracts, and combines the 3 per-site files into the cache. The
+    // next instance then reuses the combined file.
     SentimentSentences::new(download_dir).data().unwrap();
     assert!(
         file_sha256_matches(
@@ -183,12 +188,12 @@ fn test_sentiment_sentences_into_data() {
 
     let dataset = SentimentSentences::new(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // into_data() consumed `dataset`. The table is now fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_sentiment_sentences_schema(&table);
 
-    // The owned table allows direct mutation and needs no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::String(values)) = table.column_mut("text").map(|c| c.data_mut()) {
         values[0] = "cleaned text".to_string();
     }
@@ -208,8 +213,7 @@ fn test_sentiment_sentences_take_data() {
     let table = dataset.take_data().unwrap();
     assert_eq!(table.n_samples(), N_SAMPLES);
 
-    // After take_data, the instance resets to unloaded but stays usable. The next
-    // access reloads it from the cached file and yields the same shape.
+    // `take_data` clears the in-memory table. The next load uses the cached file.
     assert_eq!(dataset.data().unwrap().n_samples(), N_SAMPLES);
 
     remove_dir_all(download_dir).unwrap();
@@ -220,10 +224,10 @@ fn test_sentiment_sentences_get_data() {
     let download_dir = "./test_sentiment_sentences_get_data";
 
     let dataset = SentimentSentences::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
-    // After loading, get_data() returns the cached reference.
+    // After a load, `get_data` returns a reference to the cached table.
     dataset.data().unwrap();
     assert_eq!(dataset.get_data().unwrap().n_samples(), N_SAMPLES);
 
@@ -235,11 +239,10 @@ fn test_sentiment_sentences_get_data_mut() {
     let download_dir = "./test_sentiment_sentences_get_data_mut";
 
     let mut dataset = SentimentSentences::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
-    // get_data_mut() mutates the cached text column in place, with no clone or
-    // reload.
+    // `get_data_mut` mutates the cached text column in place.
     dataset.data().unwrap();
     if let Some(table) = dataset.get_data_mut()
         && let Some(ColumnData::String(values)) = table.column_mut("text").map(|c| c.data_mut())
@@ -247,7 +250,7 @@ fn test_sentiment_sentences_get_data_mut() {
         values[0] = "normalized".to_string();
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(
         table.column("text").unwrap().as_string().unwrap()[0],

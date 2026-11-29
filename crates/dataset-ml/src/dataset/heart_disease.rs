@@ -3,9 +3,7 @@
 //! The dataset holds clinical records from the Cleveland Clinic Foundation,
 //! collected by Robert Detrano. The task is to predict the presence of heart
 //! disease in a patient. This loader uses the canonical
-//! `processed.cleveland.data` partition. This is the 14-column subset that
-//! virtually all published experiments on this database use (303 patients,
-//! 13 features plus the diagnosis).
+//! `processed.cleveland.data` partition. It has 303 patient records with 13 features and the diagnosis.
 //!
 //! **Columns (14):**
 //!
@@ -13,7 +11,7 @@
 //! |------------|-----------|---------------------------------------------------------------|
 //! | `age`      | `Numeric` | age in years                                                |
 //! | `sex`      | `Numeric` | `1` = male, `0` = female                                    |
-//! | `cp`       | `Numeric` | chest pain type (`1`–`4`)                                   |
+//! | `cp`       | `Numeric` | chest pain type (`1` to `4`)                                   |
 //! | `trestbps` | `Numeric` | resting blood pressure (mm Hg)                              |
 //! | `chol`     | `Numeric` | serum cholesterol (mg/dl)                                   |
 //! | `fbs`      | `Numeric` | fasting blood sugar > 120 mg/dl (`1` = true, `0` = false)    |
@@ -21,8 +19,8 @@
 //! | `thalach`  | `Numeric` | maximum heart rate achieved                                 |
 //! | `exang`    | `Numeric` | exercise-induced angina (`1` = yes, `0` = no)                |
 //! | `oldpeak`  | `Numeric` | ST depression induced by exercise relative to rest          |
-//! | `slope`    | `Numeric` | slope of the peak exercise ST segment (`1`–`3`)              |
-//! | `ca`       | `Numeric` | number of major vessels (`0`–`3`) colored by fluoroscopy     |
+//! | `slope`    | `Numeric` | slope of the peak exercise ST segment (`1` to `3`)              |
+//! | `ca`       | `Numeric` | number of major vessels (`0` to `3`) colored by fluoroscopy     |
 //! | `thal`     | `Numeric` | `3` = normal, `6` = fixed defect, `7` = reversible defect    |
 //! | `num`      | `Integer` | diagnosis, `0` (absence) through `4` (increasing presence)  |
 //!
@@ -56,7 +54,7 @@ const HEART_DISEASE_DATA_URL: &str = "https://archive.ics.uci.edu/ml/machine-lea
 /// The name of the cached Heart Disease dataset file.
 const HEART_DISEASE_FILENAME: &str = "heart_disease.csv";
 
-/// The SHA256 hash of the cached Heart Disease dataset file (`processed.cleveland.data`'s bytes).
+/// The SHA-256 hash of the cached Heart Disease dataset file (`processed.cleveland.data`'s bytes).
 const HEART_DISEASE_SHA256: &str =
     "a74b7efa387bc9d108d7d0115d831fe9b414b29ae7124f331b622b4efa0427c8";
 
@@ -95,71 +93,57 @@ const FEATURE_COLUMNS: [(usize, &str); N_FEATURES] = [
 /// The token marking a missing value in the source (only in `ca` and `thal`).
 const MISSING_TOKEN: &str = "?";
 
-/// A struct that represents the Heart Disease (Cleveland) dataset with lazy
-/// loading.
+/// Loader for the Heart Disease (Cleveland) dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::heart_disease)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// This database contains 76 attributes, but all published experiments use a
-/// subset of 14 of them: the `processed.cleveland.data` file used here. The
-/// "goal" field (`num`) refers to the presence of heart disease in the
-/// patient. It is an integer value from `0` (no presence) to `4`. Most
-/// experiments simply try to distinguish presence (values `1`, `2`, `3`, `4`)
-/// from absence (value `0`). The data comes from the Cleveland Clinic
-/// Foundation. Robert Detrano supplied it.
+/// The original database contains 76 attributes. This loader uses the 14 attributes in
+/// `processed.cleveland.data`. The `num` field contains an integer from `0` to `4`. For binary
+/// classification, use `0` for absence of disease and values `1` through `4` for presence. Robert
+/// Detrano supplied the data from the Cleveland Clinic Foundation.
 ///
-/// # Columns
+/// ## Columns
 ///
-/// Several features are integer-coded categoricals that the source stores as
-/// numbers. The loader keeps the numbers verbatim.
+/// | Name | Type | Description |
+/// |------|------|-------------|
+/// | `age` | `Numeric` | age in years |
+/// | `sex` | `Numeric` | `1` = male, `0` = female |
+/// | `cp` | `Numeric` | chest pain type (`1` to `4`) |
+/// | `trestbps` | `Numeric` | resting blood pressure (mm Hg) |
+/// | `chol` | `Numeric` | serum cholesterol (mg/dl) |
+/// | `fbs` | `Numeric` | fasting blood sugar > 120 mg/dl (`1` = true, `0` = false) |
+/// | `restecg` | `Numeric` | resting electrocardiographic results (`0`, `1`, `2`) |
+/// | `thalach` | `Numeric` | maximum heart rate achieved |
+/// | `exang` | `Numeric` | exercise-induced angina (`1` = yes, `0` = no) |
+/// | `oldpeak` | `Numeric` | ST depression induced by exercise relative to rest |
+/// | `slope` | `Numeric` | slope of the peak exercise ST segment (`1` to `3`) |
+/// | `ca` | `Numeric` | number of major vessels (`0` to `3`) colored by fluoroscopy |
+/// | `thal` | `Numeric` | `3` = normal, `6` = fixed defect, `7` = reversible defect |
+/// | `num` | `Integer` | `0` for absence, `1` through `4` for presence |
 ///
-/// | Name       | Type      | Description                                                 |
-/// |------------|-----------|---------------------------------------------------------------|
-/// | `age`      | `Numeric` | age in years                                                |
-/// | `sex`      | `Numeric` | `1` = male, `0` = female                                    |
-/// | `cp`       | `Numeric` | chest pain type (`1`–`4`)                                   |
-/// | `trestbps` | `Numeric` | resting blood pressure (mm Hg)                              |
-/// | `chol`     | `Numeric` | serum cholesterol (mg/dl)                                   |
-/// | `fbs`      | `Numeric` | fasting blood sugar > 120 mg/dl (`1`/`0`)                    |
-/// | `restecg`  | `Numeric` | resting ECG results (`0`, `1`, `2`)                          |
-/// | `thalach`  | `Numeric` | maximum heart rate achieved                                 |
-/// | `exang`    | `Numeric` | exercise-induced angina (`1`/`0`)                            |
-/// | `oldpeak`  | `Numeric` | ST depression induced by exercise relative to rest          |
-/// | `slope`    | `Numeric` | slope of the peak exercise ST segment (`1`–`3`)              |
-/// | `ca`       | `Numeric` | number of major vessels (`0`–`3`) colored by fluoroscopy     |
-/// | `thal`     | `Numeric` | `3` = normal, `6` = fixed defect, `7` = reversible defect    |
-/// | `num`      | `Integer` | diagnosis, `0` (absence) through `4` (increasing presence)  |
+/// [`HeartDisease::FEATURE_NAMES`] names the 13 clinical measurements. [`HeartDisease::TARGET`]
+/// names the diagnosis.
+/// The loader keeps the numeric codes for categorical features.
 ///
-/// The source designates the 13 clinical measurements as the inputs
-/// ([`HeartDisease::FEATURE_NAMES`]) and `num` as the label
-/// ([`HeartDisease::TARGET`]).
+/// The source uses `?` for missing values. There are 4 missing values in `ca` and 2 in `thal`,
+/// across 6 patients.
+/// The loader stores each missing value as `NaN`.
 ///
-/// Users commonly binarize `num` to absence (`0`) versus presence (`> 0`).
+/// ## Citation
 ///
-/// Missing values: the source marks them with `?`. There are 4 in `ca` and 2 in
-/// `thal`, over 6 affected patients. The loader stores them as `NaN`.
+/// A. Janosi, W. Steinbrunn, M. Pfisterer, and R. Detrano (1988). "Heart Disease." UCI Machine
+/// Learning Repository.
+/// <https://doi.org/10.24432/C52P4X>
 ///
-/// See more information at <https://archive.ics.uci.edu/dataset/45/heart+disease>.
+/// # Examples
 ///
-/// # Citation
-///
-/// Janosi, A., Steinbrunn, W., Pfisterer, M., & Detrano, R. (1988). Heart Disease
-/// \[Dataset\]. UCI Machine Learning Repository. <https://doi.org/10.24432/C52P4X>
-///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::HeartDisease;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./heart_disease";
 ///
 /// let mut dataset = HeartDisease::new(download_dir);
@@ -168,16 +152,12 @@ const MISSING_TOKEN: &str = "?";
 /// assert_eq!(table.n_samples(), 303);
 /// assert_eq!(table.n_columns(), 14);
 ///
-/// // Ask for the feature matrix when you want it.
 /// let features = table.numeric_matrix(&HeartDisease::FEATURE_NAMES).unwrap();
 /// assert_eq!(features.shape(), &[303, 13]);
 ///
-/// // Reach the label column by name.
 /// let num = table.column(HeartDisease::TARGET).unwrap().as_integer().unwrap();
 /// assert_eq!(num.len(), 303);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("age") {
 ///         if let dataset_ml::ColumnData::Numeric(values) = column.data_mut() {
@@ -187,18 +167,15 @@ const MISSING_TOKEN: &str = "?";
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 303);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 303);
 /// ```
 #[derive(Debug)]
 pub struct HeartDisease {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -213,9 +190,6 @@ impl HeartDisease {
     pub const TARGET: &'static str = "num";
 
     /// Create a new HeartDisease instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -262,7 +236,7 @@ impl HeartDisease {
         for (idx, result) in rdr.records().enumerate() {
             let record =
                 result.map_err(|e| DatasetError::csv_read_error(HEART_DISEASE_DATASET_NAME, e))?;
-            let line_num = idx + 1; // headerless file, lines are 1-indexed
+            let line_num = idx + 1; // Count records from 1.
 
             // Skip blank lines defensively (for example, a trailing newline).
             if record.iter().all(|f| f.is_empty()) {
@@ -315,67 +289,62 @@ impl HeartDisease {
         Table::new(HEART_DISEASE_DATASET_NAME, columns)
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 303 samples and 14 columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File I/O operations fail
-    /// - Data format is invalid (wrong number of columns, unparseable values)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`HeartDisease::data`], this method never runs the loader. If the
-    /// data has not loaded yet, it returns `None` instead of downloading and
-    /// parsing it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`HeartDisease::data`] or
-    /// [`HeartDisease::get_data`] see them.
-    ///
-    /// Like [`HeartDisease::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`HeartDisease::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 303 samples and 14 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -384,19 +353,23 @@ impl HeartDisease {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 303 samples and 14 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

@@ -1,5 +1,11 @@
+//! Integration tests for the Bank Marketing dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -11,7 +17,7 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// SHA256 of the cached Bank Marketing dataset file (`bank_marketing.csv`).
+/// SHA-256 of the cached Bank Marketing dataset file (`bank_marketing.csv`).
 const BANK_SHA256: &str = "d1513ec63b385506f7cfce9f2c5caa9fe99e7ba4e8c3fa264b3aaf0f849ed32d";
 
 /// The `bank-full.csv` partition has this many samples.
@@ -39,7 +45,7 @@ const COLUMN_SCHEMA: [(&str, &str); 17] = [
     ("y", "string"),
 ];
 
-/// The nine categorical feature columns, in source order.
+/// The 9 categorical feature columns, in source order.
 const CATEGORICAL_NAMES: [&str; 9] = [
     "job",
     "marital",
@@ -52,7 +58,7 @@ const CATEGORICAL_NAMES: [&str; 9] = [
     "poutcome",
 ];
 
-/// The seven numeric feature columns, in source order.
+/// The 7 numeric feature columns, in source order.
 const NUMERIC_NAMES: [&str; 7] = [
     "age", "balance", "day", "duration", "campaign", "pdays", "previous",
 ];
@@ -96,14 +102,14 @@ fn assert_bank_schema(table: &Table) {
     assert_eq!(BankMarketing::TARGET, COLUMN_SCHEMA[16].0);
 }
 
-/// Assert the Bank Marketing dataset invariants: the schema, the two `y`
-/// classes, and the per-column domains.
+/// Assert the Bank Marketing dataset invariants: the schema, the 2 `y` classes, and the per-column
+/// domains.
 fn assert_bank_semantics(table: &Table) {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_bank_schema(table);
 
-    // The nine categorical features keep their source order. The 16 features
-    // mix types, so the numeric ones have no single feature matrix.
+    // The 9 categorical features keep their source order. The 16 features mix types, so the
+    // numeric ones have no single feature matrix.
     assert_eq!(CATEGORICAL_NAMES.len(), 9);
     let categorical_columns: Vec<&Array1<String>> = CATEGORICAL_NAMES
         .iter()
@@ -113,7 +119,7 @@ fn assert_bank_semantics(table: &Table) {
         assert_eq!(column.len(), N_SAMPLES);
     }
 
-    // Seven numeric feature columns, in the documented order.
+    // 7 numeric feature columns, in the documented order.
     let numeric_names: Vec<&str> = BankMarketing::FEATURE_NAMES
         .iter()
         .copied()
@@ -121,7 +127,7 @@ fn assert_bank_semantics(table: &Table) {
         .collect();
     assert_eq!(numeric_names, NUMERIC_NAMES);
 
-    // Exactly two target classes, kept verbatim.
+    // Exactly 2 target classes, kept verbatim.
     let y = table
         .column(BankMarketing::TARGET)
         .unwrap()
@@ -212,7 +218,7 @@ fn assert_bank_semantics(table: &Table) {
 // Verifies that the Bank Marketing dataset loads with the documented columns,
 // label values, and feature-domain invariants.
 fn test_load_bank_marketing() {
-    let download_dir = "./test_load_bank_marketing"; // the loader creates this directory if it is missing
+    let download_dir = "./test_load_bank_marketing"; // The loader creates the directory if necessary.
 
     let dataset = BankMarketing::new(download_dir);
     assert_bank_semantics(dataset.data().unwrap());
@@ -251,7 +257,7 @@ fn test_bank_marketing_no_need_download() {
     let download_dir_path = Path::new(download_dir);
     create_dir_all(download_dir_path).unwrap();
 
-    // The first load primes the cache. The second instance then reuses it.
+    // The first loader caches the file. The second loader uses the cached file.
     BankMarketing::new(download_dir).data().unwrap();
     assert!(
         file_sha256_matches(&download_dir_path.join("bank_marketing.csv"), BANK_SHA256).unwrap(),
@@ -294,12 +300,12 @@ fn test_bank_marketing_into_data() {
 
     let dataset = BankMarketing::new(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // into_data() consumed `dataset`. The table is now fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), 17);
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Numeric(values)) = table.column_mut("age").map(|c| c.data_mut()) {
         values[0] = 1234.0;
     }
@@ -312,12 +318,12 @@ fn test_bank_marketing_into_data() {
 }
 
 #[test]
-// Verifies that get_data() returns None before loading and the cached reference after.
+// Checks that `get_data` returns a cached reference only after a load.
 fn test_bank_marketing_get_data() {
     let download_dir = "./test_bank_marketing_get_data";
 
     let dataset = BankMarketing::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
     dataset.data().unwrap();
@@ -334,7 +340,7 @@ fn test_bank_marketing_get_data_mut() {
     let download_dir = "./test_bank_marketing_get_data_mut";
 
     let mut dataset = BankMarketing::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
     dataset.data().unwrap();
@@ -344,7 +350,7 @@ fn test_bank_marketing_get_data_mut() {
         values[0] = 99.0;
     }
 
-    // The change persisted in the cache: a later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(table.column("age").unwrap().as_numeric().unwrap()[0], 99.0);
 

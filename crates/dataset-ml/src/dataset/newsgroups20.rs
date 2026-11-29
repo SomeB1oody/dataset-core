@@ -1,7 +1,7 @@
 //! 20 Newsgroups dataset.
 //!
 //! The **20 Newsgroups** text-classification benchmark holds about 18,846 Usenet
-//! posts, split almost evenly across 20 newsgroups. Each sample is one whole
+//! posts, split almost evenly across 20 newsgroups. Each sample is 1 whole
 //! post, including the email-style headers. The loader strips nothing.
 //! Vectorize the text yourself (bag-of-words, TF-IDF, embeddings, and so on)
 //! before you use it as model input.
@@ -10,8 +10,8 @@
 //!
 //! | Name    | Type     | Description                                     |
 //! |---------|----------|-------------------------------------------------|
-//! | `text`  | `String` | one raw post, headers included                  |
-//! | `label` | `String` | one of the 20 newsgroup names, e.g. `sci.space` |
+//! | `text`  | `String` | 1 raw post, headers included                  |
+//! | `label` | `String` | one of the 20 newsgroup names, for example `sci.space` |
 //!
 //! The source designates the post text as the input
 //! ([`Newsgroups20::FEATURE_NAMES`](crate::Newsgroups20::FEATURE_NAMES)) and the newsgroup name as the label
@@ -23,8 +23,10 @@
 //!
 //! **Missing values:** none.
 //!
-//! **Source:** Jason Rennie's 20 Newsgroups page (the `bydate` tarball, the same
-//! one scikit-learn downloads) <http://qwone.com/~jason/20Newsgroups/>
+//! All subsets use the same cached archive. The combined subset puts training posts before test posts.
+//!
+//! **Source:** The `bydate` archive from Jason Rennie.
+//! <http://qwone.com/~jason/20Newsgroups/>
 
 use crate::DOWNLOAD_RETRIES;
 use crate::table::{Column, ColumnData, Table};
@@ -41,7 +43,7 @@ const NEWSGROUPS20_DATA_URL: &str = "http://qwone.com/~jason/20Newsgroups/20news
 /// checks its SHA-256 hash for integrity, and re-extracts it in memory on load.
 const NEWSGROUPS20_ARCHIVE_FILENAME: &str = "20news-bydate.tar.gz";
 
-/// The SHA256 hash of the cached `20news-bydate.tar.gz` archive.
+/// The SHA-256 hash of the cached `20news-bydate.tar.gz` archive.
 const NEWSGROUPS20_SHA256: &str =
     "8f1b2514ca22a5ade8fbb9cfa5727df95fa587f4c87b786e15c759fa66d95610";
 
@@ -54,7 +56,7 @@ const TRAIN_DIR: &str = "20news-bydate-train";
 /// The top-level folder holding the test partition inside the archive.
 const TEST_DIR: &str = "20news-bydate-test";
 
-/// Subset selector: the training partition (11,314 posts), scikit-learn's default.
+/// Subset selector: the training partition (11,314 posts).
 const SUBSET_TRAIN: &[&str] = &[TRAIN_DIR];
 
 /// Subset selector: the test partition (7,532 posts).
@@ -88,75 +90,56 @@ const CATEGORIES: [&str; 20] = [
     "talk.religion.misc",
 ];
 
-/// Map a category subdirectory name to its `&'static str` label, or `None` if it
-/// is not one of the 20 known newsgroups.
+/// Return the label for a category name. Return `None` for an unknown name.
 fn category_label(name: &str) -> Option<&'static str> {
     CATEGORIES.iter().copied().find(|&c| c == name)
 }
 
-/// A struct that represents the 20 Newsgroups dataset with lazy loading.
+/// Loader for the 20 Newsgroups dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::newsgroups20)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// The 20 Newsgroups dataset has about 18,846 Usenet posts, split almost evenly
-/// across 20 newsgroups on distinct topics. Topics range from `sci.space` and
-/// `comp.graphics` to `talk.politics.mideast` and `rec.sport.hockey`. It is one of
-/// the most widely used benchmarks for text classification and clustering. This
-/// loader uses the canonical **"bydate"** version. This version sorts the posts by
-/// date into a fixed train/test split (11,314 / 7,532). It also removes
-/// duplicates and some newsgroup-identifying headers. This is the exact tarball
-/// that scikit-learn's `fetch_20newsgroups` downloads.
+/// The dataset has 18,846 Usenet posts across 20 newsgroups. Topics include `sci.space`,
+/// `comp.graphics`, `talk.politics.mideast`, and `rec.sport.hockey`. The loader uses the `bydate`
+/// archive for text classification and clustering. The archive groups posts by date into fixed
+/// training and test partitions with 11,314 and 7,532 posts. The source removes duplicates and
+/// some headers that identify newsgroups.
 ///
-/// # Subsets
+/// ## Subsets
 ///
-/// This loader mirrors scikit-learn's `subset` argument with three constructors.
-/// All three share the same cached archive:
+/// All subsets use the same cached archive.
 ///
-/// - [`Newsgroups20::new`]: the **train** partition (11,314 posts), the default.
-/// - [`Newsgroups20::new_test`]: the **test** partition (7,532 posts).
-/// - [`Newsgroups20::new_all`]: **all** 18,846 posts (train followed by test).
+/// - [`Self::new`] selects the training partition (11,314 posts).
+/// - [`Self::new_test`] selects the test partition (7,532 posts).
+/// - [`Self::new_all`] selects all 18,846 posts with the training partition first.
 ///
-/// # Columns
+/// ## Columns
 ///
-/// | Name    | Type     | Description                                     |
-/// |---------|----------|-------------------------------------------------|
-/// | `text`  | `String` | one raw post, headers included                  |
-/// | `label` | `String` | one of the 20 newsgroup names, e.g. `sci.space` |
+/// | Name | Type | Description |
+/// | --- | --- | --- |
+/// | `text` | `String` | 1 raw post, headers included |
+/// | `label` | `String` | 1 of the 20 newsgroup names, for example `sci.space` |
 ///
-/// The source designates the post text as the input
-/// ([`Newsgroups20::FEATURE_NAMES`]) and the newsgroup name as the label
-/// ([`Newsgroups20::TARGET`]).
+/// [`Self::FEATURE_NAMES`] lists the text input. [`Self::TARGET`] gives the newsgroup label. Each
+/// post keeps the headers present in the archive, such as `From:` and `Subject:`. The loader
+/// decodes the post files as Latin-1. The table has no missing values.
 ///
-/// Missing values: none.
+/// Convert the post text to numeric features before use as model input.
 ///
-/// The `text` column holds the full post text, **including** the email-style
-/// headers (`From:`, `Subject:`, …). This matches scikit-learn's default. The
-/// loader decodes the files as Latin-1 (each byte maps to one Unicode scalar).
-/// This is the same method scikit-learn uses, so non-UTF-8 bytes stay intact.
-/// Vectorize the text (bag-of-words, TF-IDF, embeddings, …) yourself before you
-/// feed it to a model.
+/// ## Citation
 ///
-/// See more information at <http://qwone.com/~jason/20Newsgroups/>.
+/// Lang, K. (1995). "NewsWeeder: Learning to Filter Netnews," ICML.
+/// Jason Rennie curated the [20 Newsgroups archive](http://qwone.com/~jason/20Newsgroups/).
 ///
-/// # Citation
+/// # Examples
 ///
-/// Lang, K. (1995). "NewsWeeder: Learning to Filter Netnews," ICML. Dataset
-/// curated by Jason Rennie, <http://qwone.com/~jason/20Newsgroups/>.
-///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::Newsgroups20;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./newsgroups20";
 ///
 /// let mut dataset = Newsgroups20::new(download_dir); // the train partition
@@ -165,14 +148,11 @@ fn category_label(name: &str) -> Option<&'static str> {
 /// assert_eq!(table.n_samples(), 11314);
 /// assert_eq!(table.n_columns(), 2);
 ///
-/// // Reach one column by name.
 /// let texts = table.column(Newsgroups20::FEATURE_NAMES[0]).unwrap().as_string().unwrap();
 /// assert_eq!(texts.len(), 11314);
 /// let labels = table.column(Newsgroups20::TARGET).unwrap().as_string().unwrap();
 /// assert_eq!(labels[0], "alt.atheism");
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("text") {
 ///         if let dataset_ml::ColumnData::String(values) = column.data_mut() {
@@ -182,18 +162,15 @@ fn category_label(name: &str) -> Option<&'static str> {
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 11314);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 11314);
 /// ```
 #[derive(Debug)]
 pub struct Newsgroups20 {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -204,12 +181,7 @@ impl Newsgroups20 {
     /// The column the source designates as the label.
     pub const TARGET: &'static str = "label";
 
-    /// Create a new Newsgroups20 instance for the **train** partition (11,314
-    /// posts) without loading data.
-    ///
-    /// This mirrors scikit-learn's default `subset="train"`. The dataset loads
-    /// lazily, on your first call to a data accessor method. This is a
-    /// lightweight operation that only stores the storage directory.
+    /// Create a loader for the 11,314 training posts.
     ///
     /// # Parameters
     ///
@@ -217,16 +189,12 @@ impl Newsgroups20 {
     ///
     /// # Returns
     ///
-    /// - `Self` - a `Newsgroups20` instance ready for lazy loading.
+    /// - `Self` - A loader with an empty cache.
     pub fn new(storage_dir: &str) -> Self {
         Self::with_subset(storage_dir, SUBSET_TRAIN)
     }
 
-    /// Create a new Newsgroups20 instance for the **test** partition (7,532
-    /// posts) without loading data.
-    ///
-    /// This mirrors scikit-learn's `subset="test"`. See [`Newsgroups20::new`] for
-    /// the loading semantics.
+    /// Create a loader for the 7,532 test posts.
     ///
     /// # Parameters
     ///
@@ -234,16 +202,12 @@ impl Newsgroups20 {
     ///
     /// # Returns
     ///
-    /// - `Self` - a `Newsgroups20` instance ready for lazy loading.
+    /// - `Self` - A loader with an empty cache.
     pub fn new_test(storage_dir: &str) -> Self {
         Self::with_subset(storage_dir, SUBSET_TEST)
     }
 
-    /// Create a new Newsgroups20 instance for **all** 18,846 posts (train
-    /// followed by test) without loading data.
-    ///
-    /// This mirrors scikit-learn's `subset="all"`. See [`Newsgroups20::new`] for
-    /// the loading semantics.
+    /// Create a loader for the 18,846 posts.
     ///
     /// # Parameters
     ///
@@ -251,7 +215,11 @@ impl Newsgroups20 {
     ///
     /// # Returns
     ///
-    /// - `Self` - a `Newsgroups20` instance ready for lazy loading.
+    /// - `Self` - A loader with an empty cache.
+    ///
+    /// # Notes
+    ///
+    /// The loader puts the training records before the test records.
     pub fn new_all(storage_dir: &str) -> Self {
         Self::with_subset(storage_dir, SUBSET_ALL)
     }
@@ -303,8 +271,7 @@ impl Newsgroups20 {
                 let category_path = subset_path.join(&category);
                 for file_name in sorted_child_names(&category_path, /* dirs = */ false)? {
                     let bytes = fs::read(category_path.join(&file_name))?;
-                    // The loader decodes bytes as Latin-1 (byte -> Unicode scalar),
-                    // like scikit-learn. This keeps non-UTF-8 bytes intact.
+                    // Decode each byte as Latin-1 to retain non-UTF-8 bytes.
                     let text: String = bytes.iter().map(|&b| b as char).collect();
                     texts.push(text);
                     labels.push(label.to_string());
@@ -324,70 +291,64 @@ impl Newsgroups20 {
         )
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 2 columns. The sample count
-    ///   depends on the subset: 11,314 / 7,532 / 18,846.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File extraction or I/O operations fail
-    /// - Data format is invalid (an unexpected category directory)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`Newsgroups20::data`], this method never runs the loader. If the
-    /// data has not loaded yet, it returns `None` instead of downloading and
-    /// parsing it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`Newsgroups20::data`] or
-    /// [`Newsgroups20::get_data`] see them.
-    ///
-    /// Like [`Newsgroups20::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`Newsgroups20::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 2 columns. The sample count depends on the
-    ///   subset: 11,314 / 7,532 / 18,846.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, archive extraction,
-    /// I/O, or an unexpected category directory).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -396,21 +357,24 @@ impl Newsgroups20 {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 2 columns. The sample count depends on the
-    ///   subset: 11,314 / 7,532 / 18,846.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, archive extraction,
-    /// I/O, or an unexpected category directory).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if archive extraction fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -420,8 +384,8 @@ impl Newsgroups20 {
     }
 }
 
-/// List the names of a directory's children, keeping only directories (when
-/// `dirs` is `true`) or only files (when `false`), sorted lexicographically.
+/// List directory names if `dirs` is `true`. Otherwise list file names.
+/// Sort the names in ascending order.
 fn sorted_child_names(path: &Path, dirs: bool) -> Result<Vec<String>, DatasetError> {
     let mut names: Vec<String> = Vec::new();
     for entry in fs::read_dir(path)? {

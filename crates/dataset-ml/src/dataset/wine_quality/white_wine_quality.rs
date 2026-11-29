@@ -19,61 +19,54 @@ const N_FEATURES: usize = 11;
 /// The URL for the White Wine Quality dataset.
 const WHITE_WINE_DATA_URL: &str = "https://raw.githubusercontent.com/shrikant-temburwar/Wine-Quality-Dataset/refs/heads/master/winequality-white.csv";
 
-/// The white wine file of the CSV files inside the zip archive.
+/// Cache filename for the white wine CSV file.
 const WHITE_WINE_QUALITY_FILENAME: &str = "winequality-white.csv";
 
-/// The SHA256 hash of the white wine quality dataset.
+/// The SHA-256 hash of the white wine quality dataset.
 const WHITE_WINE_QUALITY_SHA256: &str =
     "76c3f809815c17c07212622f776311faeb31e87610d52c26d87d6e361b169836";
 
-/// A struct that represents the White Wine Quality dataset with lazy loading.
+/// Loader for the White Wine Quality dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::wine_quality::white_wine_quality)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// The dataset contains physicochemical properties of Portuguese "Vinho Verde"
-/// white wine samples and a quality score for each sample.
+/// The dataset contains physicochemical properties of Portuguese "Vinho Verde" white wine samples
+/// and a quality score for each sample.
 ///
-/// # Columns
+/// ## Columns
 ///
-/// | Name                   | Type      | Description                        |
-/// |------------------------|-----------|-------------------------------------|
-/// | `fixed acidity`        | `Numeric` | fixed acidity                      |
-/// | `volatile acidity`     | `Numeric` | volatile acidity                   |
-/// | `citric acid`          | `Numeric` | citric acid                        |
-/// | `residual sugar`       | `Numeric` | residual sugar                     |
-/// | `chlorides`            | `Numeric` | chlorides                          |
-/// | `free sulfur dioxide`  | `Numeric` | free sulfur dioxide                |
-/// | `total sulfur dioxide` | `Numeric` | total sulfur dioxide               |
-/// | `density`              | `Numeric` | density                            |
-/// | `pH`                   | `Numeric` | pH                                 |
-/// | `sulphates`            | `Numeric` | sulphates                          |
-/// | `alcohol`              | `Numeric` | alcohol                            |
-/// | `quality`              | `Numeric` | quality score between `0` and `10` |
+/// | Name | Type | Description |
+/// | --- | --- | --- |
+/// | `fixed acidity` | `Numeric` | fixed acidity |
+/// | `volatile acidity` | `Numeric` | volatile acidity |
+/// | `citric acid` | `Numeric` | citric acid |
+/// | `residual sugar` | `Numeric` | residual sugar |
+/// | `chlorides` | `Numeric` | chlorides |
+/// | `free sulfur dioxide` | `Numeric` | free sulfur dioxide |
+/// | `total sulfur dioxide` | `Numeric` | total sulfur dioxide |
+/// | `density` | `Numeric` | density |
+/// | `pH` | `Numeric` | pH |
+/// | `sulphates` | `Numeric` | sulphates |
+/// | `alcohol` | `Numeric` | alcohol |
+/// | `quality` | `Numeric` | quality score between `0` and `10` |
 ///
-/// The source designates the 11 physicochemical measurements as the inputs
-/// ([`WhiteWineQuality::FEATURE_NAMES`]) and `quality` as the label
-/// ([`WhiteWineQuality::TARGET`]).
+/// [`Self::FEATURE_NAMES`] lists the 11 chemical and physical measurements as inputs.
+/// [`Self::TARGET`] gives the `quality` score.
 ///
-/// See more information at <https://archive.ics.uci.edu/dataset/186/wine+quality>
+/// ## Citation
 ///
-/// # Citation
+/// Cortez, P., Cerdeira, A., Almeida, F., Matos, T., and Reis, J. (2009).
+/// [Wine Quality](https://doi.org/10.24432/C56S3T), UCI Machine Learning Repository.
 ///
-/// P. Cortez, A. Cerdeira, F. Almeida, T. Matos, and J. Reis. "Wine Quality," UCI Machine Learning Repository, 2009. \[Online\]. Available: <https://doi.org/10.24432/C56S3T>.
+/// # Examples
 ///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::WhiteWineQuality;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./white_wine";
 ///
 /// let mut dataset = WhiteWineQuality::new(download_dir);
@@ -82,16 +75,12 @@ const WHITE_WINE_QUALITY_SHA256: &str =
 /// assert_eq!(table.n_samples(), 4898);
 /// assert_eq!(table.n_columns(), 12);
 ///
-/// // Ask for the feature matrix when you want it.
 /// let features = table.numeric_matrix(&WhiteWineQuality::FEATURE_NAMES).unwrap();
 /// assert_eq!(features.shape(), &[4898, 11]);
 ///
-/// // Reach one column by name.
 /// let quality = table.column("quality").unwrap().as_numeric().unwrap();
 /// assert_eq!(quality.len(), 4898);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("fixed acidity") {
 ///         if let dataset_ml::ColumnData::Numeric(values) = column.data_mut() {
@@ -101,18 +90,15 @@ const WHITE_WINE_QUALITY_SHA256: &str =
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 4898);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 4898);
 /// ```
 #[derive(Debug)]
 pub struct WhiteWineQuality {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -136,9 +122,6 @@ impl WhiteWineQuality {
     pub const TARGET: &'static str = "quality";
 
     /// Create a new WhiteWineQuality instance without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
     ///
     /// # Parameters
     ///
@@ -170,68 +153,62 @@ impl WhiteWineQuality {
         parse_wine_data_to_table("white_wine_quality", file)
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 4898 samples and 12
-    ///   columns.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File I/O operations fail
-    /// - Data format is invalid (wrong number of columns, unparseable values)
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`WhiteWineQuality::data`], this method never runs the loader. If
-    /// the data has not loaded yet, it returns `None` instead of downloading and
-    /// parsing it.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`WhiteWineQuality::data`] or
-    /// [`WhiteWineQuality::get_data`] see them.
-    ///
-    /// Like [`WhiteWineQuality::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`WhiteWineQuality::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 4898 samples and 12 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -240,19 +217,23 @@ impl WhiteWineQuality {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 4898 samples and 12 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or parsing).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

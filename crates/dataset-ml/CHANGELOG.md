@@ -1,110 +1,127 @@
 # Changelog for `dataset-ml`
 
-This file documents all notable changes to the `dataset-ml` crate.
-
-This crate provides loaders for classic machine learning datasets, built on [`dataset-core`](https://crates.io/crates/dataset-core). These include tabular benchmarks (Iris, Breast Cancer, California Housing, Diabetes, Adult, Covtype, …) and text corpora (SMS Spam, 20 Newsgroups, Movie Review Polarity, …). The crate also includes the `table`, `preprocessing`, and `traits` modules, which apply to every loader.
-
-See [SomeB1oody/dataset-core](https://github.com/SomeB1oody/dataset-core) for more information.
-
-This changelog groups entries by release and lists only each version's notable changes. It omits routine dependency bumps, doc-only tweaks, and minor internal refactors. It summarizes new loaders to their essentials. The crate also re-exports every loader struct at the crate root (for example, `dataset_ml::Iris`).
+`dataset-ml` provides loaders for common machine learning datasets.
+It also provides the `table`, `preprocessing`, and `traits` modules.
+See the [repository](https://github.com/SomeB1oody/dataset-core) for more information.
 
 ## [0.5.0] - 2026-08-13
+
 ### Changed
-- **Breaking: every loader now returns one `Table` instead of a tuple of arrays.** A `Table` holds one `Column` per source column, and each column carries its own name and its values in the type the source uses (`ColumnData::Numeric`, `Integer`, `String`, or `Bytes`). `Table::new` rejects an empty table, columns of unequal length, and duplicate names, so misaligned parallel arrays can no longer reach a caller.
-- **Breaking: every per-array accessor is gone.** `features()`, `labels()`, `targets()`, `texts()`, `sources()`, `dates()`, `images()`, `users()`, `items()`, `ratings()`, and `timestamps()` are removed from every loader. Each loader now exposes exactly `new` (plus its subset constructors), `data`, `get_data`, `get_data_mut`, `into_data`, and `take_data`
-- **Breaking: `traits::NumSamples` is removed**, along with the `MlDataset::Data` associated type. Every loader parses into a `Table`, so `MlDataset` names that type directly and `n_samples()` reads it. `dataset_ml::NumSamples` no longer exists at the crate root.
-- Dataset loaders moved from the crate root into a new `dataset` module, so `dataset_ml::iris::Iris` is now `dataset_ml::dataset::iris::Iris`. The crate root still re-exports every loader struct, so code that imports `dataset_ml::Iris` needs no edit.
-- String values stay as the source spells them. The loaders encode nothing, so the choice between ordinal and one-hot encoding stays with the caller.
+
+- **Breaking:** Each loader returns a `Table` in place of a tuple of arrays. Each `Column` has a name and a `ColumnData` value of type `Numeric`, `Integer`, `String`, or `Bytes`. `Table::new` rejects empty tables, columns of different lengths, and repeated names.
+- **Breaking:** Removed the per-array accessors. These were `features()`, `labels()`, `targets()`, `texts()`, `sources()`, `dates()`, `images()`, `users()`, `items()`, `ratings()`, and `timestamps()`. The common loader methods are now `new`, `data`, `get_data`, `get_data_mut`, `into_data`, and `take_data`. Some loaders also provide subset constructors.
+- **Breaking:** Removed `NumSamples` from `traits` and the crate root. Removed the `MlDataset::Data` associated type. `MlDataset` names `Table` directly and reads the sample count from it.
+- Moved loader modules under `dataset`. For example, `dataset_ml::iris::Iris` moved to `dataset_ml::dataset::iris::Iris`. The crate root still re-exports the loader types, including `dataset_ml::Iris`.
+- Store categorical strings without converting them to numeric codes. Callers can choose how to encode them.
 
 ### Added
-- `table` module, available under every feature combination: `Table`, `Column`, and `ColumnData`, re-exported at the crate root. `Table` offers `name`, `n_samples`, `n_columns`, `columns`, `columns_mut`, `names`, `column`, `column_mut`, and `numeric_matrix`. `numeric_matrix` takes the column names you want, in the order you want them, so the matrix does not have to follow the source order. It allocates on every call, so call it once and keep the result, and it returns `ColumnTypeMismatch` if you name a `ColumnData::String` column.
-- Column-name constants on every loader. `FEATURE_NAMES` lists the columns the source designates as the model inputs, `TARGET` names the label column, and `TARGET_NAMES` replaces it when the source designates more than one. A dataset without a label has neither, and a column the source designates as neither an input nor a label carries no constant, so you reach it by name.
-- `Covtype::CLASS_NAMES`: the name of each of the seven cover types, which the source documents outside the data. The codes start at `1`, so subtract `1` to index the array.
-- **MovieLens 100K** (GroupLens, Harper & Konstan 2015): 100,000 ratings that 943 users gave to 1,682 movies between September 1997 and April 1998, one rating per sample. `MovieLens100k::N_USERS` and `N_ITEMS` give the two identifier ranges, which start at `1`. The loader reads `u.data` alone and leaves the archive's movie, user, and split files unread. GroupLens permits research use under conditions this crate's MIT license does not cover, including no redistribution and no commercial use without permission.
-- **Wholesale Customers** (UCI, Cardoso 2013): the annual spending of 440 clients of a Portuguese wholesale distributor across six product categories, with a sales-channel code and a region code. The dataset has **no target column**, so the loader has no target constant.
-- **Fashion-MNIST** (Zalando, Xiao et al. 2017): 70,000 images of clothing articles, each 28×28 grayscale pixels, in the same 60,000/10,000 split as MNIST, with `new`/`new_test`/`new_all` selecting the subset. The classes are **exactly** balanced, and `FashionMnist::CLASS_NAMES` names each label code. The upstream files carry the same names as the MNIST files, so this loader prefixes each cached name with `fashion-` and both datasets can share one storage directory. MIT license.
-- **MNIST** (LeCun et al. 1998): 70,000 handwritten digit images, each 28×28 grayscale pixels, in a 60,000/10,000 split, with `new`/`new_test`/`new_all` selecting the subset. Its source is the binary IDX format, read from four gzip-compressed files. One `pixels` column holds `ColumnData::Bytes` of shape `(n_samples, 784)`, which a `(n_samples, 28, 28)` view reads at no copy.
-- **Bike Sharing** (UCI, Fanaee-T 2013): rental counts of the Capital Bikeshare system in Washington, D.C., over 2011 and 2012, with the calendar attributes and the weather of each period. One ZIP source holds two aggregations of the same rental log, each with its own loader and its own cached file: `BikeSharingHourly` (17,379 records, 12 feature columns) and `BikeSharingDaily` (731 records, 11 feature columns, no `hr` column). Both name `casual`, `registered`, and `cnt` in `TARGET_NAMES`, where `cnt` is the sum of the other two. The `dteday` column holds the date and the rows stay in chronological order, so a split by time is possible.
-- Two feature flags, both on by default, so a user can compile only the half they need. `dataset` covers the `dataset` module and its loaders, the crate-root re-export of every loader struct, and `DOWNLOAD_RETRIES`, and it gates the now-optional `csv`, `serde`, and `tempfile` dependencies. `preprocessing` covers the `preprocessing` module and adds no dependencies. With `dataset` off, the only direct dependencies left are `dataset-core` and `ndarray`, and `table` and `traits` stay available, so a downstream loader can implement `MlDataset` with both features off.
+
+- The `table` module is available with any set of features. The crate root re-exports `Table`, `Column`, and `ColumnData`. `Table` provides `name`, `n_samples`, `n_columns`, `columns`, `columns_mut`, `names`, `column`, `column_mut`, and `numeric_matrix`. `numeric_matrix` allocates a matrix in the requested column order. It returns `ColumnTypeMismatch` for a string column.
+- Column-name constants on the loaders. `FEATURE_NAMES` lists the inputs where a loader defines them. `TARGET` names 1 label column. `TARGET_NAMES` lists multiple label columns. Unlabeled datasets use neither target constant. You can look up any column by name.
+- `Covtype::CLASS_NAMES` lists the names of the 7 cover types. The codes start at `1`. Subtract `1` from the code to get the array index.
+- **MovieLens 100K** (GroupLens, Harper and Konstan 2015): 100,000 ratings from 943 users for 1,682 movies. The ratings span September 1997 to April 1998. `MovieLens100k::N_USERS` and `N_ITEMS` give the identifier counts. Both identifiers start at `1`. The loader reads only `u.data`. GroupLens permits research use under separate terms. These terms prohibit redistribution and require permission for commercial use.
+- **Wholesale Customers** (UCI, Cardoso 2013): annual spending for 440 clients of a Portuguese wholesale distributor. Each row includes spending in 6 product categories, a sales channel, and a region. The loader has no target constant because the dataset has no target.
+- **Fashion-MNIST** (Zalando, Xiao et al. 2017): 70,000 grayscale clothing images with 28 x 28 pixels each. The training partition contains 60,000 images. The test partition contains 10,000 images. Use `new`, `new_test`, or `new_all` to select a subset. The classes have equal counts within each partition. `FashionMnist::CLASS_NAMES` names each class code. The `fashion-` cache filename prefix lets Fashion-MNIST and MNIST share a storage directory. The source uses the MIT License.
+- **MNIST** (LeCun et al. 1998): 70,000 grayscale digit images with 28 x 28 pixels each. The training partition contains 60,000 images. The test partition contains 10,000 images. Use `new`, `new_test`, or `new_all` to select a subset. The loader reads 4 gzip files in the binary IDX format. The `pixels` column stores `ColumnData::Bytes` with shape `(n_samples, 784)`. A view with shape `(n_samples, 28, 28)` can read the pixels without copying them.
+- **Bike Sharing** (UCI, Fanaee-T 2013): Capital Bikeshare rental counts in Washington, D.C., for 2011 and 2012. The same ZIP archive supplies the weather, calendar data, and counts for both loaders. `BikeSharingHourly` has 17,379 rows and 12 features. `BikeSharingDaily` has 731 rows and 11 features and omits `hr`. Each loader caches a separate CSV file. Both use `casual`, `registered`, and `cnt` as targets. The `cnt` value is the sum of the other 2 counts. The `dteday` column and row order support a split by date.
+- The default features are `dataset` and `preprocessing`. `dataset` enables the loaders, their crate-root re-exports, and `DOWNLOAD_RETRIES`. It enables the optional `csv`, `serde`, and `tempfile` dependencies. `preprocessing` enables its module without adding dependencies. With `dataset` off, the direct dependencies are `dataset-core` and `ndarray`. The `table` and `traits` modules stay available when both features are off.
 
 ### Testing
-- Every loader test now pins the column names, the name constants, and the `ColumnData` variants its documentation claims, next to the sample counts and record values it already pinned.
-- Each integration test file starts with the feature gate it needs, so a test binary compiles to zero tests when its feature is off.
+
+- Loader tests check column names, name constants, and `ColumnData` variants. They also check sample counts and record values.
+- Each integration test file checks its feature at compile time. A disabled feature leaves that test binary with zero tests.
 
 ## [0.4.0] - 2026-08-02
+
 ### Added
-- `traits::MlDataset` (re-exported as `dataset_ml::MlDataset`): every loader now implements this trait, the first uniform surface over "some dataset". It adds container operations (`invalidate`, `is_loaded`, `storage_dir`, `n_samples`) and the data accessors `load`, `load_mut`, `peek`, and `unload`. These accessor names deliberately avoid shadowing a loader's inherent `data` / `get_data` / … methods. A companion `NumSamples` trait (blanket-implemented for the loaders' array pairs and triples) backs `n_samples`.
-- `preprocessing` module: helpers that turn loader output into model input, with **no new dependencies**. The shuffle uses a built-in seeded SplitMix64 generator, so splits reproduce across platforms. The module adds `train_test_split`, `stratified_split`, `k_fold_indices`, `shuffled_indices`, `standardize` / `min_max_scale` / `apply_scaler` (plus the `Scaler` they fit), `one_hot_encode`, `label_encode`, and `class_counts`. Splits return row indices. This keeps parallel arrays aligned. Scalers compute statistics over finite values only, so `NaN` missing-value markers stay untouched.
-- **Spambase** (UCI, 1999): 4,601 emails (2,788 ham / 1,813 spam), 57 numeric features, `"ham"`/`"spam"` label. It is the feature-engineered counterpart to the raw-text spam corpora. ZIP source.
-- **Letter Recognition** (UCI, 1991): 20,000 samples, 16 integer features, the 26 capital letters as an `Array1<char>` label (the crate's widest classification by class count). ZIP source.
-- **Banknote Authentication** (UCI, 2012): 1,372 samples, 4 continuous features, raw `0`/`1` target. It is the most compact pure-numeric benchmark. ZIP source.
-- `DOWNLOAD_RETRIES`: the crate's shared download-retry policy (2 extra tries), exposed as a public constant.
+
+- All loaders implement `traits::MlDataset`. The crate root re-exports it as `dataset_ml::MlDataset`. It adds `invalidate`, `is_loaded`, `storage_dir`, and `n_samples`. Its accessors are `load`, `load_mut`, `peek`, and `unload`. These names avoid conflicts with the inherent loader methods. `NumSamples` supplies the sample count for array pairs and triples.
+- The `preprocessing` module adds no dependencies. Its seeded SplitMix64 shuffle gives the same splits across platforms. The split functions are `train_test_split`, `stratified_split`, `k_fold_indices`, and `shuffled_indices`. They return row indices to keep parallel arrays aligned. The scaling functions are `standardize`, `min_max_scale`, and `apply_scaler`. The scalers use finite values for statistics and preserve `NaN` entries. The module also provides `Scaler`, `one_hot_encode`, `label_encode`, and `class_counts`.
+- **Spambase** (UCI, 1999): 4,601 emails with 57 numeric features. The labels are `ham` for 2,788 emails and `spam` for 1,813 emails. The source is a ZIP archive.
+- **Letter Recognition** (UCI, 1991): 20,000 samples, 16 integer features, and 26 capital-letter classes. The loader stores the labels as `Array1<char>`. The source is a ZIP archive.
+- **Banknote Authentication** (UCI, 2012): 1,372 samples, 4 continuous features, and a raw `0` or `1` target. The source is a ZIP archive.
+- `DOWNLOAD_RETRIES` sets the shared download retry limit to 2 extra attempts.
 
 ### Changed
-- Every loader now downloads through `dataset-core`'s `download_to_with_retries` with `DOWNLOAD_RETRIES` extra tries, so a transient timeout on a university archive no longer fails a run.
-- `wine_quality::WineData` is now `pub` (was `pub(crate)`), so the wine loaders can name it as their `MlDataset::Data`. The type itself is unchanged.
+
+- Loaders use `download_to_with_retries` with `DOWNLOAD_RETRIES` extra attempts for temporary download failures.
+- Made `wine_quality::WineData` public so the wine loaders can use it as `MlDataset::Data`. Its definition stayed the same.
 
 ### Testing
-- Added `tests/preprocessing_test.rs` (27 tests, network-free) and `tests/traits_test.rs` (6 tests). `tests/common` now uses `dataset-core`'s `verify_sha256` instead of reimplementing SHA-256. This drops the `sha2` dev-dependency.
+
+- Added 27 preprocessing tests that run without network access and 6 trait tests.
+- Switched the shared test helpers to `verify_sha256` from `dataset-core`. Removed the `sha2` development dependency.
 
 ## [0.3.0] - 2026-07-12
-### Added
-**Text corpora** (the crate's first text loaders: `texts()` in place of `features()`):
-- **SMS Spam** (UCI, 2011): 5,574 messages, `"ham"`/`"spam"`. The first text loader.
-- **YouTube Spam** (UCI, 2017): 1,956 comments, `"ham"`/`"spam"`. Combined from five per-video CSVs.
-- **Sentiment Labelled Sentences** (UCI, 2015): 3,000 sentences from Amazon/IMDb/Yelp, `"positive"`/`"negative"`. Adds a `sources()` accessor (data is a triple).
-- **20 Newsgroups** (bydate): ~18,846 posts across 20 groups, multi-class. First `.tar.gz` source (decoded as Latin-1), with `new` / `new_test` / `new_all` subsets.
-- **Movie Review Polarity** (Pang & Lee, 2004): 2,000 full reviews, `"positive"`/`"negative"`.
 
-**Tabular loaders:**
-- **Digits** (scikit-learn `load_digits`): 1,797 samples, 64 pixel features, digit `0`–`9`. First ZIP source and first `u8` label.
-- **Linnerud** (scikit-learn): 20 samples, multi-output regression (3 features → 3 targets). First `Array2<f64>` target.
-- **Covtype** (scikit-learn `fetch_covtype`): 581,012 samples, 54 features, 7 cover types. First gzip source.
-- **KDD Cup 1999**: 41 mixed features, 23 intrusion classes. `new` (10% subset, 494,021) and `new_full` (4,898,431).
-- **Adult / Census Income** (UCI, 1996): 32,561 samples, 14 mixed features, `<=50K`/`>50K`.
-- **Bank Marketing** (UCI, 2012): 45,211 samples, 16 mixed features, `yes`/`no`. ZIP source.
-- **Mushroom** (UCI, 1987): 8,124 samples, 22 categorical features, edible/poisonous. First all-categorical loader.
-- **Ionosphere** (UCI, 1989): 351 samples, 34 continuous features, `"good"`/`"bad"`.
-- **Car Evaluation** (UCI, 1988): 1,728 samples, 6 categorical features, 4-class.
-- **Heart Disease (Cleveland)** (UCI, 1988): 303 samples, 13 numeric features (missing `?` → `NaN`), diagnosis `0`–`4`.
-- **Abalone** (UCI, 1994): 4,177 samples, 8 mixed features, regression target `rings`. First mixed-type regression loader.
+### Added
+
+The new text loaders provide `texts()` in place of `features()`.
+
+- **SMS Spam** (UCI, 2011): 5,574 messages with `ham` or `spam` labels. This was the first text loader.
+- **YouTube Spam** (UCI, 2017): 1,956 comments with `ham` or `spam` labels. The loader combines 5 CSV files.
+- **Sentiment Labelled Sentences** (UCI, 2015): 3,000 sentences from Amazon, IMDb, and Yelp. The labels are `positive` and `negative`. The loader returns a triple and provides `sources()`.
+- **20 Newsgroups** (bydate): about 18,846 posts across 20 groups. This was the first `.tar.gz` source. The loader decodes text as Latin-1. Use `new`, `new_test`, or `new_all` to select a subset.
+- **Movie Review Polarity** (Pang and Lee, 2004): 2,000 reviews with `positive` or `negative` labels.
+
+The release also adds tabular loaders.
+
+- **Digits** (scikit-learn `load_digits`): 1,797 samples, 64 pixel features, and labels from `0` to `9`. This was the first ZIP source and the first loader with `u8` labels.
+- **Linnerud** (scikit-learn): 20 samples, 3 features, and 3 regression targets. This was the first loader with an `Array2<f64>` target.
+- **Covtype** (scikit-learn `fetch_covtype`): 581,012 samples, 54 features, and 7 cover types. This was the first gzip source.
+- **KDD Cup 1999**: 41 mixed features and 23 network connection classes. `new` selects the 10% subset with 494,021 samples. `new_full` selects the full set with 4,898,431 samples.
+- **Adult / Census Income** (UCI, 1996): 32,561 samples and 14 mixed features. The labels are `<=50K` and `>50K`.
+- **Bank Marketing** (UCI, 2012): 45,211 samples, 16 mixed features, and `yes` or `no` labels. The source is a ZIP archive.
+- **Mushroom** (UCI, 1987): 8,124 samples, 22 categorical features, and edible or poisonous labels. This was the first loader with only categorical features.
+- **Ionosphere** (UCI, 1989): 351 samples, 34 continuous features, and `good` or `bad` labels.
+- **Car Evaluation** (UCI, 1988): 1,728 samples, 6 categorical features, and 4 classes.
+- **Heart Disease (Cleveland)** (UCI, 1988): 303 samples, 13 numeric features, and diagnosis codes from `0` to `4`. The loader maps missing feature values from `?` to `NaN`.
+- **Abalone** (UCI, 1994): 4,177 samples and 8 mixed features. This was the first regression loader with mixed features. Its target is `rings`.
 
 ### Changed
-- **Breaking:** `diabetes::Diabetes` now loads scikit-learn's `load_diabetes` (442 samples × 10 standardized features, **regression**) instead of the Pima Indians Diabetes dataset (768 × 8, classification). This change renames its label accessor from `labels()` to `targets()`.
+
+- **Breaking:** Replaced Pima Indians Diabetes in `diabetes::Diabetes` with the dataset from scikit-learn's `load_diabetes`. The original classification dataset had 768 samples and 8 features. The new regression dataset has 442 samples and 10 standardized features. The label accessor changed from `labels()` to `targets()`.
 
 ## [0.2.0] - 2026-06-05
+
 ### Added
-- **Breast Cancer Wisconsin (Diagnostic)** (UCI): 569 samples, 30 numeric features, `"malignant"`/`"benign"`.
-- **Wine recognition** (scikit-learn `load_wine`): 178 samples, 13 numeric features, 3 cultivars (distinct from the Wine Quality regression datasets).
-- **Palmer Penguins**: 344 samples, mixed features (2 categorical + 5 numeric), 3 species. `NA` → `NaN`/`""`.
-- **California Housing**: 20,640 samples, 8 numeric features, regression target `MedHouseVal`. Reproduces scikit-learn's engineered features and replaces Boston Housing.
-- `into_data` / `take_data` (owned arrays, no clone) and `get_data` / `get_data_mut` (borrow the cache without loading) on every loader.
+
+- **Breast Cancer Wisconsin (Diagnostic)** (UCI): 569 samples, 30 numeric features, and `malignant` or `benign` labels.
+- **Wine Recognition** (scikit-learn `load_wine`): 178 samples, 13 numeric features, and 3 cultivars. The Wine Quality datasets have regression targets.
+- **Palmer Penguins**: 344 samples, 2 categorical features, 5 numeric features, and 3 species. The loader maps `NA` to `NaN` for numeric columns and to an empty string for text columns.
+- **California Housing**: 20,640 samples, 8 numeric features, and the regression target `MedHouseVal`. It uses the derived features from scikit-learn as an alternative to Boston Housing.
+- Added `into_data` and `take_data` to move owned arrays without cloning them. Added `get_data` and `get_data_mut` to borrow the cache without triggering a load.
 
 ### Changed
-- Adapted every loader to `dataset-core`'s loader-on-construction API (fields become `Dataset<XData, DatasetError>`). Each loader's public API is unchanged.
-- Refactored CSV parsing in every loader to Serde. Positional `#[derive(Deserialize)]` records replace the manual per-field parsing and column-count checks. Adds `serde` as a direct dependency.
-- `data()` now returns a reference to the cached tuple (for example, `&IrisData`) instead of a tuple of references. Each content type gained a named alias (`IrisData`, `TitanicData`, …).
+
+- Updated each loader to pass its load function when it creates a `Dataset<XData, DatasetError>`. This change to construction kept the existing public API.
+- Replaced manual CSV field parsing and column count checks with positional `#[derive(Deserialize)]` records. Added `serde` as a direct dependency.
+- `data()` returns a reference to the cached tuple in place of a tuple of references. Added aliases such as `IrisData` and `TitanicData` for the tuple types.
 
 ## [0.1.0] - 2026-05-27
+
 ### Added
-- Initial release as a standalone crate, separated from `dataset-core` 0.1.x. That crate's `datasets` feature had previously gated the loaders.
-- Loaders: `Iris`, `BostonHousing`, `Diabetes`, `Titanic`, `RedWineQuality`, `WhiteWineQuality`.
+
+- Released `dataset-ml` as a separate crate. In `dataset-core` 0.1.x, the `datasets` feature enabled these loaders.
+- The initial loaders were `Iris`, `BostonHousing`, `Diabetes`, `Titanic`, `RedWineQuality`, and `WhiteWineQuality`.
 
 ### Migration from `dataset-core` 0.1.x with the `datasets` feature
 
-| Old path (`dataset-core` 0.1.x)                                              | New path (`dataset-ml` 0.1.0)                                    |
-|------------------------------------------------------------------------------|------------------------------------------------------------------|
-| `dataset_core::datasets::iris::Iris`                                         | `dataset_ml::iris::Iris`                                         |
-| `dataset_core::datasets::boston_housing::BostonHousing`                      | `dataset_ml::boston_housing::BostonHousing`                      |
-| `dataset_core::datasets::diabetes::Diabetes`                                 | `dataset_ml::diabetes::Diabetes`                                 |
-| `dataset_core::datasets::titanic::Titanic`                                   | `dataset_ml::titanic::Titanic`                                   |
-| `dataset_core::datasets::wine_quality::red_wine_quality::RedWineQuality`     | `dataset_ml::wine_quality::red_wine_quality::RedWineQuality`     |
+| Old path (`dataset-core` 0.1.x) | New path (`dataset-ml` 0.1.0) |
+|-------------------------------|------------------------------|
+| `dataset_core::datasets::iris::Iris` | `dataset_ml::iris::Iris` |
+| `dataset_core::datasets::boston_housing::BostonHousing` | `dataset_ml::boston_housing::BostonHousing` |
+| `dataset_core::datasets::diabetes::Diabetes` | `dataset_ml::diabetes::Diabetes` |
+| `dataset_core::datasets::titanic::Titanic` | `dataset_ml::titanic::Titanic` |
+| `dataset_core::datasets::wine_quality::red_wine_quality::RedWineQuality` | `dataset_ml::wine_quality::red_wine_quality::RedWineQuality` |
 | `dataset_core::datasets::wine_quality::white_wine_quality::WhiteWineQuality` | `dataset_ml::wine_quality::white_wine_quality::WhiteWineQuality` |
 
 ## History before the split
-The project developed these loaders inside `dataset-core` 0.1.x before this crate existed. This section summarizes the milestones instead of listing them day-by-day:
-- Scaffolded the starter datasets: Iris, Diabetes, Boston Housing, Titanic, and Wine Quality.
-- Replaced the hardcoded/bundled data with dynamic download and SHA-256 validation.
-- Refactored every loader to lazy loading and caching on the `Dataset` container.
-- Switched manual CSV parsing to the `csv` crate.
-- Split Wine Quality into separate red and white datasets and added semantic/consistency tests.
+
+The project first developed these loaders in `dataset-core` 0.1.x.
+
+- Added loaders for Iris, Diabetes, Boston Housing, Titanic, and Wine Quality.
+- Replaced the bundled data with downloads that use SHA-256 checks.
+- Moved lazy loading and caching to the `Dataset` container.
+- Replaced manual CSV parsing with the `csv` crate.
+- Split Wine Quality into separate red and white datasets. Added tests for values and consistency.

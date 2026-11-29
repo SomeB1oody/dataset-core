@@ -1,16 +1,14 @@
 //! MNIST database of handwritten digits.
 //!
-//! 70,000 grayscale images of handwritten digits, each 28×28 pixels, split into
-//! a 60,000-image training partition and a 10,000-image test partition. The task
-//! is to recognize which digit (`0`-`9`) an image shows. MNIST is the standard
-//! entry benchmark for image classification.
-//! [`digits`](crate::dataset::digits) holds the same task at 8×8.
+//! The dataset has 70,000 grayscale images of handwritten digits. Each image is 28 x 28 pixels.
+//! The training partition has 60,000 images. The test partition has 10,000 images.
+//! Each label gives the digit from 0 to 9.
 //!
 //! **Columns (2):**
 //!
 //! | Name     | Type      | Description                                                                        |
 //! |----------|-----------|------------------------------------------------------------------------------------|
-//! | `pixels` | `Bytes`   | 784 pixel intensities per image, one 28×28 image flattened in row-major order, each value in `0..=255` |
+//! | `pixels` | `Bytes`   | 784 pixel intensities per image, one 28 x 28 image flattened in row-major order, each value in `0..=255` |
 //! | `digit`  | `Integer` | the digit the image shows, one of `0`-`9`                                          |
 //!
 //! The source designates `pixels` as the input ([`Mnist::FEATURE_NAMES`](crate::Mnist::FEATURE_NAMES)) and
@@ -25,8 +23,12 @@
 //!
 //! **Missing values:** none.
 //!
+//! The source has 4 gzip-compressed IDX files. Each partition needs an image file and a label file.
+//! IDX stores big-endian 4-byte header values before the raw bytes.
+//! The loader caches the decompressed files under their source names.
+//!
 //! **Source:** LeCun, Y., Cortes, C., and Burges, C. J. C. The MNIST database of
-//! handwritten digits. This loader reads the four canonical IDX files from the
+//! handwritten digits. This loader reads the 4 canonical IDX files from the
 //! `ossci-datasets` mirror. <http://yann.lecun.com/exdb/mnist/>
 
 use super::idx::{self, Partition};
@@ -74,78 +76,60 @@ const SUBSET_TEST: &[&Partition] = &[&TEST_PARTITION];
 /// Subset selector: both partitions (70,000 images, train followed by test).
 const SUBSET_ALL: &[&Partition] = &[&TRAIN_PARTITION, &TEST_PARTITION];
 
-/// A struct that represents the MNIST dataset with lazy loading.
+/// Loader for the MNIST dataset.
 ///
-/// The dataset loads only when you call a data accessor method. After the first
-/// load, the dataset caches the data for later accesses.
+/// The loader stores the parsed table in memory after the first successful load.
+/// See the [module documentation](crate::dataset::mnist)
+/// for the dataset source and column layout.
 ///
 /// # About Dataset
 ///
-/// MNIST holds 70,000 grayscale images of handwritten digits, each 28×28 pixels,
-/// with the digit each one shows. The source built it from two NIST databases,
-/// so the digits of the training partition and the test partition come from
-/// disjoint groups of writers. The task is to recognize the digit. It is the
-/// standard entry benchmark for image classification.
+/// MNIST holds 70,000 grayscale images of handwritten digits. Each image has 28 x 28 pixels. The
+/// source combines 2 NIST databases. The training and test partitions use different groups of
+/// writers. The task is to recognize the digit in each image.
 ///
-/// # Subsets
+/// ## Columns
 ///
-/// The source ships two partitions, and three constructors select them:
+/// | Name | Type | Description |
+/// |------|------|-------------|
+/// | `pixels` | `Bytes` | 784 intensities in row-major order, each in `0..=255` |
+/// | `digit` | `Integer` | the digit the image shows, `0`-`9` |
 ///
-/// - [`Mnist::new`]: the training partition, 60,000 images
-/// - [`Mnist::new_test`]: the test partition, 10,000 images
-/// - [`Mnist::new_all`]: both, 70,000 images, train followed by test
+/// [`Mnist::FEATURE_NAMES`] names `pixels`. [`Mnist::TARGET`] names `digit`.
+/// Each image takes 1 row of 784 bytes. Pixel value 0 represents the background, and 255 is the
+/// darkest ink.
+/// Reshape a view of a row to `(28, 28)` to read the image without copying the pixels.
+/// The dataset has no missing values.
 ///
-/// Keep the two partitions apart to compare a result with published work. The
-/// standard protocol trains on the 60,000 and reports on the 10,000.
+/// ## Subsets
 ///
-/// Each partition caches its own two files, so an instance downloads only what
-/// its subset needs.
+/// - [`Mnist::new`] selects the 60,000 training images.
+/// - [`Mnist::new_test`] selects the 10,000 test images.
+/// - [`Mnist::new_all`] selects all 70,000 images, with training images first.
 ///
-/// # Columns
+/// Train on the training partition and report results on the test partition to compare with
+/// published results.
+/// Training counts range from 5,421 images of `5` to 6,742 images of `1`.
 ///
-/// | Name     | Type      | Description                                                                        |
-/// |----------|-----------|------------------------------------------------------------------------------------|
-/// | `pixels` | `Bytes`   | 784 pixel intensities per image, one 28×28 image flattened in row-major order, each value in `0..=255` |
-/// | `digit`  | `Integer` | the digit the image shows, one of `0`-`9`                                          |
+/// ## Source Format
 ///
-/// The source designates `pixels` as the input ([`Mnist::FEATURE_NAMES`]) and
-/// `digit` as the label ([`Mnist::TARGET`]).
+/// Each partition has 1 gzip-compressed IDX image file and 1 gzip-compressed IDX label file.
+/// Each IDX file starts with a header of big-endian 4-byte integers, followed by the raw bytes.
+/// The loader decompresses only the files for the selected subset and caches them under their
+/// source names.
+/// See the [MNIST database](http://yann.lecun.com/exdb/mnist/).
 ///
-/// Missing values: none.
+/// ## Citation
 ///
-/// In the `pixels` column, `0` is the background and `255` is the darkest ink.
-/// The column holds one row of 784 bytes per image. A view of that row shaped
-/// `(28, 28)` reads the same bytes, at no copy.
+/// Y. LeCun, L. Bottou, Y. Bengio, and P. Haffner (1998). "Gradient-based learning applied to
+/// document recognition."
+/// *Proceedings of the IEEE*, 86(11), 2278-2324. <https://doi.org/10.1109/5.726791>
 ///
-/// The `digit` classes are close to balanced. The training partition ranges from
-/// 5,421 images of `5` to 6,742 images of `1`.
+/// # Examples
 ///
-/// # Source format
-///
-/// The source ships four gzip-compressed IDX files, one image file and one label
-/// file per partition. IDX is a binary format: a big-endian header of 4-byte
-/// integers, then the raw bytes. The storage directory holds each file
-/// **decompressed**, under the name the source gives it.
-///
-/// See more information at <http://yann.lecun.com/exdb/mnist/>.
-///
-/// # Citation
-///
-/// LeCun, Y., Bottou, L., Bengio, Y., and Haffner, P. (1998). "Gradient-based
-/// learning applied to document recognition." *Proceedings of the IEEE*, 86(11),
-/// 2278-2324. <https://doi.org/10.1109/5.726791>
-///
-/// # Thread Safety
-///
-/// This struct implements `Send` and `Sync` automatically, because all fields
-/// implement them. This makes the struct safe to share across threads. The
-/// internal [`Dataset`] makes lazy initialization thread-safe.
-///
-/// # Example
 /// ```no_run
 /// use dataset_ml::Mnist;
 ///
-/// // the loader creates the directory if it does not exist
 /// let download_dir = "./mnist";
 ///
 /// let mut dataset = Mnist::new(download_dir);
@@ -154,28 +138,21 @@ const SUBSET_ALL: &[&Partition] = &[&TRAIN_PARTITION, &TEST_PARTITION];
 /// assert_eq!(table.n_samples(), 60000);
 /// assert_eq!(table.n_columns(), 2);
 ///
-/// // The `pixels` column holds one 784-byte row per image.
 /// let pixels = table.column("pixels").unwrap().as_bytes().unwrap();
 /// assert_eq!(pixels.shape(), &[60000, 784]);
 ///
-/// // A (n_samples, 28, 28) view reads the same bytes, at no copy.
 /// let images = pixels.view().into_shape_with_order((60000, 28, 28)).unwrap();
 /// assert_eq!(images.shape(), &[60000, 28, 28]);
 ///
-/// // Ask for the feature matrix when you want it. The pixels become `f64`.
 /// let features = table.numeric_matrix(&Mnist::FEATURE_NAMES).unwrap();
 /// assert_eq!(features.shape(), &[60000, 784]);
 ///
-/// // Scale the pixels to [0, 1] for a model.
 /// let scaled = features.mapv(|pixel| pixel / 255.0);
 /// assert_eq!(scaled.shape(), &[60000, 784]);
 ///
-/// // The `digit` column holds the label of each image.
 /// let digits = table.column(Mnist::TARGET).unwrap().as_integer().unwrap();
 /// assert_eq!(digits.len(), 60000);
 ///
-/// // `get_data_mut()` edits the table in place. This needs no clone and no
-/// // reload. The change stays cached.
 /// if let Some(table) = dataset.get_data_mut() {
 ///     if let Some(column) = table.column_mut("pixels") {
 ///         if let dataset_ml::ColumnData::Bytes(values) = column.data_mut() {
@@ -185,18 +162,15 @@ const SUBSET_ALL: &[&Partition] = &[&TRAIN_PARTITION, &TEST_PARTITION];
 /// }
 /// assert!(dataset.get_data().is_some());
 ///
-/// // `take_data()` moves the owned table out with no clone. This leaves the
-/// // instance reusable.
 /// let owned = dataset.take_data().unwrap();
 /// assert_eq!(owned.n_samples(), 60000);
 ///
-/// // `into_data()` also returns the owned table with no clone, but it consumes
-/// // the instance.
 /// let owned = dataset.into_data().unwrap();
 /// assert_eq!(owned.n_samples(), 60000);
 /// ```
 #[derive(Debug)]
 pub struct Mnist {
+    /// Storage directory, load function, and cached table.
     dataset: Dataset<Table, DatasetError>,
 }
 
@@ -207,11 +181,7 @@ impl Mnist {
     /// The column the source designates as the label.
     pub const TARGET: &'static str = "digit";
 
-    /// Create a new Mnist instance for the **training** partition (60,000
-    /// images) without loading data.
-    ///
-    /// The dataset loads lazily, on your first call to a data accessor method.
-    /// This is a lightweight operation that only stores the storage directory.
+    /// Create a loader for the 60,000 training images.
     ///
     /// # Parameters
     ///
@@ -219,15 +189,12 @@ impl Mnist {
     ///
     /// # Returns
     ///
-    /// - `Self` - a `Mnist` instance ready for lazy loading.
+    /// - `Self` - A loader with an empty cache.
     pub fn new(storage_dir: &str) -> Self {
         Self::with_subset(storage_dir, SUBSET_TRAIN)
     }
 
-    /// Create a new Mnist instance for the **test** partition (10,000 images)
-    /// without loading data.
-    ///
-    /// See [`Mnist::new`] for the loading semantics.
+    /// Create a loader for the 10,000 test images.
     ///
     /// # Parameters
     ///
@@ -235,15 +202,12 @@ impl Mnist {
     ///
     /// # Returns
     ///
-    /// - `Self` - a `Mnist` instance ready for lazy loading.
+    /// - `Self` - A loader with an empty cache.
     pub fn new_test(storage_dir: &str) -> Self {
         Self::with_subset(storage_dir, SUBSET_TEST)
     }
 
-    /// Create a new Mnist instance for **all** 70,000 images (the training
-    /// partition followed by the test partition) without loading data.
-    ///
-    /// See [`Mnist::new`] for the loading semantics.
+    /// Create a loader for the 70,000 images.
     ///
     /// # Parameters
     ///
@@ -251,7 +215,11 @@ impl Mnist {
     ///
     /// # Returns
     ///
-    /// - `Self` - a `Mnist` instance ready for lazy loading.
+    /// - `Self` - A loader with an empty cache.
+    ///
+    /// # Notes
+    ///
+    /// The loader puts the training records before the test records.
     pub fn new_all(storage_dir: &str) -> Self {
         Self::with_subset(storage_dir, SUBSET_ALL)
     }
@@ -276,73 +244,64 @@ impl Mnist {
         )
     }
 
-    /// Get a reference to the parsed table.
-    ///
-    /// This method triggers lazy loading on the first call. Later calls return
-    /// the cached data.
+    /// Get the parsed table.
     ///
     /// # Returns
     ///
-    /// - `&Table` - reference to the cached table of 2 columns. It holds 60,000,
-    ///   10,000, or 70,000 samples, by the constructor you used.
+    /// - `&Table` - Reference to the cached table.
+    ///
+    /// # Notes
+    ///
+    /// This method loads the table if the cache is empty.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if:
-    /// - Download fails due to network issues
-    /// - File decompression or I/O operations fail
-    /// - The IDX header holds an unexpected magic number or image size
-    /// - The file holds a different number of images, pixels, or labels than its
-    ///   header states
-    /// - A label falls outside `0..=9`
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if decompression fails.
     pub fn data(&self) -> Result<&Table, DatasetError> {
         self.dataset.load()
     }
 
-    /// Get a reference to the parsed table **without** triggering loading.
-    ///
-    /// Unlike [`Mnist::data`], this method never runs the loader. If the data has
-    /// not loaded yet, it returns `None` instead of downloading and parsing it.
-    /// Use this method when you want the data only if it is already cached. This
-    /// skips the cost of a download and a parse.
+    /// Get a reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&Table)` - reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&Table>` - Reference to the cached table, or `None` if the cache is empty.
     pub fn get_data(&self) -> Option<&Table> {
         self.dataset.get()
     }
 
-    /// Get a mutable reference to the parsed table for **in-place** editing.
-    ///
-    /// This needs no clone, and it does not remove the data from the cache. The
-    /// changes stay in the cache. Later calls to [`Mnist::data`] or
-    /// [`Mnist::get_data`] see them.
-    ///
-    /// Like [`Mnist::get_data`], this does **not** trigger loading.
+    /// Get a mutable reference to the cached table without loading data.
     ///
     /// # Returns
     ///
-    /// - `Some(&mut Table)` - mutable reference to the cached table, if loaded.
-    /// - `None` - if the dataset has not loaded yet.
+    /// - `Option<&mut Table>` - Mutable reference to the cached table, or `None` if the cache is empty.
+    ///
+    /// # Notes
+    ///
+    /// Edits stay in the cache.
     pub fn get_data_mut(&mut self) -> Option<&mut Table> {
         self.dataset.get_mut()
     }
 
-    /// Consume the dataset and return the **owned** table.
-    ///
-    /// This **consumes** `self`. If you want owned data but need to keep using
-    /// the instance, use [`Mnist::take_data`] instead.
+    /// Load the table if necessary, then consume the loader and return the table.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 2 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// This method moves the table without copying it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or a header
-    /// or length check).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if decompression fails.
     pub fn into_data(self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self
@@ -351,20 +310,24 @@ impl Mnist {
             .expect("data is present after a successful load"))
     }
 
-    /// Take the **owned** table out of the dataset. This leaves the instance
-    /// reusable.
-    ///
-    /// This resets the instance to its unloaded state. The next accessor call
-    /// loads the dataset again.
+    /// Load the table if necessary, then move it out of the cache.
     ///
     /// # Returns
     ///
-    /// - `Table` - the owned table of 2 columns.
+    /// - `Table` - Owned table.
+    ///
+    /// # Notes
+    ///
+    /// A later call to a loading method runs the loader again.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the cache is empty after a successful load.
     ///
     /// # Errors
     ///
-    /// Returns `DatasetError` if loading fails (network, file I/O, or a header
-    /// or length check).
+    /// Returns `DatasetError` if file access, a download, a hash check, or parsing fails.
+    /// The method also returns this error if decompression fails.
     pub fn take_data(&mut self) -> Result<Table, DatasetError> {
         self.dataset.load()?;
         Ok(self

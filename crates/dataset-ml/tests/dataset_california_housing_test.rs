@@ -1,5 +1,11 @@
+//! Integration tests for the California Housing dataset loader.
+//!
+//! The tests check the loaded data, cache reuse, and replacement of corrupt files.
+//! The cache tests cover both shared and mutable access to the loaded table.
+
 #![cfg(feature = "dataset")]
 
+/// Shares file checksum checks across the loader tests.
 mod common;
 
 use common::file_sha256_matches;
@@ -10,7 +16,7 @@ use std::fs::{File, create_dir_all, remove_dir_all};
 use std::io::Write;
 use std::path::Path;
 
-/// URL and SHA-256 mirror the constants in `src/california_housing.rs`.
+/// Source URL and SHA-256 checksum used by the loader.
 const CALIFORNIA_HOUSING_URL: &str =
     "https://raw.githubusercontent.com/ageron/handson-ml2/master/datasets/housing/housing.csv";
 const CALIFORNIA_HOUSING_SHA256: &str =
@@ -19,7 +25,7 @@ const CALIFORNIA_HOUSING_SHA256: &str =
 /// Number of samples.
 const N_SAMPLES: usize = 20640;
 
-/// The nine column names, in source order.
+/// The 9 column names, in source order.
 const COLUMN_NAMES: [&str; 9] = [
     "MedInc",
     "HouseAge",
@@ -36,8 +42,8 @@ const COLUMN_NAMES: [&str; 9] = [
 /// `total_bedrooms` from 207 rows.
 const AVE_BEDRMS: &str = "AveBedrms";
 
-/// Assert the column layout the documentation claims: nine numeric columns in
-/// sklearn order, eight features and one target named `MedHouseVal`.
+/// Check the column layout for 9 numeric columns in sklearn order, 8 features and 1 target named
+/// `MedHouseVal`.
 fn assert_columns_match_the_docs(table: &Table) {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), 9);
@@ -80,7 +86,7 @@ fn assert_targets_in_range(table: &Table) {
 
 #[test]
 fn test_load_california_housing() {
-    let download_dir = "./test_load_california_housing"; // the loader creates the directory if it does not exist
+    let download_dir = "./test_load_california_housing"; // The loader creates the directory if necessary.
 
     let dataset = CaliforniaHousing::new(download_dir);
     let table = dataset.data().unwrap();
@@ -135,7 +141,7 @@ fn test_load_california_housing() {
         );
     }
 
-    // The feature matrix keeps source order and holds the eight feature columns.
+    // The feature matrix keeps source order and holds the 8 feature columns.
     let features = table
         .numeric_matrix(&CaliforniaHousing::FEATURE_NAMES)
         .unwrap();
@@ -183,7 +189,7 @@ fn test_california_housing_no_need_download() {
     let download_dir_path = Path::new(download_dir);
     create_dir_all(download_dir_path).unwrap();
 
-    // download the dataset before the test, using the file name the loader expects
+    // The test downloads the dataset to the expected cache path.
     download_to(
         CALIFORNIA_HOUSING_URL,
         download_dir_path,
@@ -191,7 +197,7 @@ fn test_california_housing_no_need_download() {
     )
     .unwrap();
 
-    // this call uses the cached dataset instead of downloading it again
+    // The loader uses the cached file.
     let dataset = CaliforniaHousing::new(download_dir);
     assert_eq!(dataset.data().unwrap().n_samples(), N_SAMPLES);
 
@@ -209,7 +215,7 @@ fn test_california_housing_overwrite() {
         fake.write_all(b"fake data").unwrap();
     }
 
-    // this call replaces the fake file with the real dataset
+    // The loader replaces the corrupt cached file with the dataset.
     let dataset = CaliforniaHousing::new(download_dir);
     assert_eq!(dataset.data().unwrap().n_samples(), N_SAMPLES);
 
@@ -230,12 +236,12 @@ fn test_california_housing_into_data() {
 
     let dataset = CaliforniaHousing::new(download_dir);
     let mut table = dataset.into_data().unwrap();
-    // `into_data` consumes `dataset`. The table is now fully owned.
+    // `into_data` consumes the dataset and returns the owned table.
 
     assert_columns_match_the_docs(&table);
     assert_targets_in_range(&table);
 
-    // The caller can mutate the owned table directly, with no clone.
+    // The caller can edit the owned table directly.
     if let Some(ColumnData::Numeric(values)) = table.column_mut("MedInc").map(|c| c.data_mut()) {
         values[0] = 5.0;
     }
@@ -257,8 +263,7 @@ fn test_california_housing_take_data() {
     assert_eq!(table.n_samples(), N_SAMPLES);
     assert_eq!(table.n_columns(), 9);
 
-    // After `take_data`, the instance resets to unloaded, but remains usable. The
-    // next access reloads the data from the cached file and returns the same layout.
+    // `take_data` clears the in-memory table. The next load reads the cached file.
     let reloaded = dataset.data().unwrap();
     assert_eq!(reloaded.n_samples(), N_SAMPLES);
     assert_eq!(reloaded.n_columns(), 9);
@@ -271,10 +276,10 @@ fn test_california_housing_get_data() {
     let download_dir = "./test_california_housing_get_data";
 
     let dataset = CaliforniaHousing::new(download_dir);
-    // Before loading, get_data() returns None and triggers no download.
+    // Before a load, `get_data` returns `None` without a download.
     assert!(dataset.get_data().is_none());
 
-    // After loading, `get_data` returns the cached reference.
+    // After a load, `get_data` returns a reference to the cached table.
     dataset.data().unwrap();
     let table = dataset.get_data().unwrap();
     assert_eq!(table.n_samples(), N_SAMPLES);
@@ -288,7 +293,7 @@ fn test_california_housing_get_data_mut() {
     let download_dir = "./test_california_housing_get_data_mut";
 
     let mut dataset = CaliforniaHousing::new(download_dir);
-    // Before loading, get_data_mut() returns None and triggers no download.
+    // Before a load, `get_data_mut` returns `None` without a download.
     assert!(dataset.get_data_mut().is_none());
 
     // This loads the dataset, then mutates the cached column in place. No clone
@@ -300,7 +305,7 @@ fn test_california_housing_get_data_mut() {
         values[0] = 99.0;
     }
 
-    // The change persists in the cache. A later access observes it.
+    // The cached table keeps the edit.
     let table = dataset.data().unwrap();
     assert_eq!(
         table.column("MedInc").unwrap().as_numeric().unwrap()[0],

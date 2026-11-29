@@ -1,44 +1,15 @@
 //! Column storage for a parsed dataset.
 //!
-//! Every loader in this crate parses its source into a [`Table`] and returns
-//! that table. This module holds the table and the two types it is built from.
+//! Each built-in loader returns a [`Table`] with named [`Column`] values in source order.
+//! [`ColumnData`] stores floating-point numbers, integers, strings, or rows of bytes.
 //!
-//! # Contents
+//! [`Table::column`] finds a column by name.
+//! The `as_*` methods of [`Column`] borrow its values in their storage type.
+//! [`Table::numeric_matrix`] combines selected numeric columns in the requested order.
 //!
-//! - [`ColumnData`] holds the values of one column, in the type the source
-//!   uses. It has one variant per storage type: [`Numeric`](ColumnData::Numeric),
-//!   [`Integer`](ColumnData::Integer), [`String`](ColumnData::String), and
-//!   [`Bytes`](ColumnData::Bytes).
-//! - [`Column`] adds the name that the source gives those values.
-//! - [`Table`] holds one [`Column`] per source column. It checks the columns
-//!   when it builds them, and it finds a column by name.
-//!
-//! # How a loader fills a table
-//!
-//! A loader builds one [`Column`] for each column of its source, then passes
-//! them all to [`Table::new`]. The table keeps them in source order. The loader
-//! stores each value in the type the source uses, and applies no encoding. The
-//! choice between an ordinal code and a one-hot code stays with the caller.
-//!
-//! # How a caller reads a table
-//!
-//! [`Table::column`] finds a single column by name, and the `as_*` methods of
-//! [`Column`] read its values in their source type.
-//! [`Table::numeric_matrix`] builds one `f64` matrix out of the columns the
-//! caller names, in the order the caller names them.
-//!
-//! Each loader lists the names of its columns in associated constants, such as
-//! `Iris::FEATURE_NAMES` and `Iris::TARGET`. Pass one of these constants to
-//! [`Table::numeric_matrix`], or name the columns directly.
-//!
-//! # Guarantees
-//!
-//! [`Table::new`] checks these three conditions before it builds a table. Every
-//! method of [`Table`] relies on them:
-//!
-//! - The table holds at least one column.
-//! - Every column holds the same number of samples.
-//! - No two columns share a name.
+//! [`Table::new`] requires at least 1 column and at least 1 sample.
+//! It checks that every column has the same sample count and a unique name.
+//! Keep these conditions true when editing the columns.
 //!
 //! # Examples
 //!
@@ -61,12 +32,10 @@
 //!
 //! assert_eq!(table.n_samples(), 2);
 //!
-//! // Name the columns you want, in the order you want them.
 //! let matrix = table.numeric_matrix(&["height", "width"]).unwrap();
 //! assert_eq!(matrix.shape(), &[2, 2]);
 //! assert_eq!(matrix.row(0).to_vec(), vec![3.0, 1.0]);
 //!
-//! // Reach one column by name, whatever its position.
 //! let species = table.column("species").unwrap().as_string().unwrap();
 //! assert_eq!(species[0], "a");
 //! ```
@@ -74,11 +43,9 @@
 use dataset_core::DatasetError;
 use ndarray::{Array1, Array2};
 
-/// The values of one column, in the type the source uses.
+/// The stored values of a column.
 ///
-/// Every variant except [`ColumnData::Bytes`] holds one value per sample.
-/// `Bytes` holds one **row** per sample, for a source whose columns have no
-/// individual names.
+/// [`ColumnData::Bytes`] holds 1 row per sample. Other variants hold 1 value per sample.
 ///
 /// # Examples
 ///
@@ -93,12 +60,11 @@ use ndarray::{Array1, Array2};
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub enum ColumnData {
-    /// A value with a fraction. A missing value is `f64::NAN`.
+    /// Floating-point values. Loaders can use `f64::NAN` for missing values.
     Numeric(Array1<f64>),
     /// A whole number.
     Integer(Array1<i64>),
-    /// Text, spelled as the source spells it. A missing value is the empty
-    /// string, unless the dataset documents its own token.
+    /// Text values. Each loader defines how it represents missing text.
     String(Array1<String>),
     /// A fixed-width row of unsigned bytes per sample, such as the pixels of an
     /// image. The columns inside the row have no individual names.
@@ -110,8 +76,7 @@ impl ColumnData {
     ///
     /// # Returns
     ///
-    /// - `usize` - the sample count. For [`ColumnData::Bytes`], this is the
-    ///   number of rows, not the number of bytes.
+    /// - `usize` - The sample count. Each row of [`ColumnData::Bytes`] counts as 1 sample.
     pub fn len(&self) -> usize {
         match self {
             ColumnData::Numeric(values) => values.len(),
@@ -125,8 +90,7 @@ impl ColumnData {
     ///
     /// # Returns
     ///
-    /// - `bool` - `true` if the column holds no sample, and `false` if it holds
-    ///   at least one.
+    /// - `bool` - `true` if the column has no samples, or `false` if it has samples.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -135,7 +99,7 @@ impl ColumnData {
     ///
     /// # Returns
     ///
-    /// - `&'static str` - one of `"numeric"`, `"integer"`, `"string"`, or
+    /// - `&'static str` - `"numeric"`, `"integer"`, `"string"`, or
     ///   `"bytes"`.
     ///
     /// # Notes
@@ -151,13 +115,11 @@ impl ColumnData {
         }
     }
 
-    /// The number of values this column contributes to one row of a matrix.
+    /// The number of values this column contributes to each matrix row.
     ///
     /// # Returns
     ///
-    /// - `usize` - the row width. Every variant contributes `1`, except
-    ///   [`ColumnData::Bytes`], which contributes the number of bytes in one of
-    ///   its rows.
+    /// - `usize` - The bytes per row for [`ColumnData::Bytes`], or `1` for the other variants.
     pub fn width(&self) -> usize {
         match self {
             ColumnData::Bytes(values) => values.ncols(),
@@ -166,10 +128,9 @@ impl ColumnData {
     }
 }
 
-/// One named column of a [`Table`].
+/// A named column of a [`Table`].
 ///
-/// A column pairs the values of one source column with the name that the source
-/// gives it. The name is fixed when the column is built.
+/// A column pairs a fixed name with its stored values.
 ///
 /// # Examples
 ///
@@ -235,8 +196,7 @@ impl Column {
     ///
     /// # Notes
     ///
-    /// Change a value, but do not change the number of samples. A [`Table`] that
-    /// holds this column relies on every column having the same length.
+    /// Keep the sample count unchanged when editing a column that belongs to a [`Table`].
     pub fn data_mut(&mut self) -> &mut ColumnData {
         &mut self.data
     }
@@ -254,8 +214,7 @@ impl Column {
     ///
     /// # Returns
     ///
-    /// - `bool` - `true` if the column holds no sample, and `false` if it holds
-    ///   at least one.
+    /// - `bool` - `true` if the column has no samples, or `false` if it has samples.
     pub fn is_empty(&self) -> bool {
         self.data.is_empty()
     }
@@ -264,7 +223,7 @@ impl Column {
     ///
     /// # Returns
     ///
-    /// - `Some(&Array1<f64>)` - the values, one per sample.
+    /// - `Some(&Array1<f64>)` - the values, with 1 per sample.
     /// - `None` - if the column holds another variant.
     pub fn as_numeric(&self) -> Option<&Array1<f64>> {
         match &self.data {
@@ -277,7 +236,7 @@ impl Column {
     ///
     /// # Returns
     ///
-    /// - `Some(&Array1<i64>)` - the values, one per sample.
+    /// - `Some(&Array1<i64>)` - the values, with 1 per sample.
     /// - `None` - if the column holds another variant.
     pub fn as_integer(&self) -> Option<&Array1<i64>> {
         match &self.data {
@@ -290,7 +249,7 @@ impl Column {
     ///
     /// # Returns
     ///
-    /// - `Some(&Array1<String>)` - the values, one per sample.
+    /// - `Some(&Array1<String>)` - the values, with 1 per sample.
     /// - `None` - if the column holds another variant.
     pub fn as_string(&self) -> Option<&Array1<String>> {
         match &self.data {
@@ -303,7 +262,7 @@ impl Column {
     ///
     /// # Returns
     ///
-    /// - `Some(&Array2<u8>)` - the rows, one per sample.
+    /// - `Some(&Array2<u8>)` - the rows, with 1 per sample.
     /// - `None` - if the column holds another variant.
     pub fn as_bytes(&self) -> Option<&Array2<u8>> {
         match &self.data {
@@ -312,19 +271,17 @@ impl Column {
         }
     }
 
-    /// The values as `f64`, one per sample.
+    /// Copy scalar numbers as `f64`.
     ///
     /// # Returns
     ///
-    /// - `Some(Array1<f64>)` - the values. [`ColumnData::Numeric`] returns them
-    ///   unchanged, and [`ColumnData::Integer`] converts each one.
-    /// - `None` - if the column is [`ColumnData::String`], which has no numeric
-    ///   reading, or [`ColumnData::Bytes`], which holds more than one value per
-    ///   sample. For a `Bytes` column, use [`Table::numeric_matrix`].
+    /// - `Some(Array1<f64>)` - A copy of floating-point values or converted integer values.
+    /// - `None` - The column holds strings or byte rows.
     ///
     /// # Notes
     ///
-    /// An `i64` above 2^53 loses precision as an `f64`.
+    /// An `i64` with magnitude greater than 2^53 can lose precision as an `f64`.
+    /// Use [`Table::numeric_matrix`] to convert byte rows.
     pub fn to_numeric(&self) -> Option<Array1<f64>> {
         match &self.data {
             ColumnData::Numeric(values) => Some(values.clone()),
@@ -334,11 +291,9 @@ impl Column {
     }
 }
 
-/// A parsed dataset: named columns of equal length.
+/// A dataset name and a set of named columns with equal sample counts.
 ///
-/// A table holds one [`Column`] per source column, in source order, together
-/// with the dataset name. [`Table::new`] checks the columns, so every table a
-/// caller receives meets the guarantees in the [module documentation](self).
+/// [`Table::new`] checks the columns and keeps them in the supplied order.
 ///
 /// # Examples
 ///
@@ -387,9 +342,9 @@ impl Table {
     ///
     /// - `DatasetError::DataFormatError` with `EmptyDataset` - if `columns` is
     ///   empty, or if the columns hold no sample.
-    /// - `DatasetError::DataFormatError` with `LengthMismatch` - if two columns
+    /// - `DatasetError::DataFormatError` with `LengthMismatch` - if 2 columns
     ///   hold a different number of samples.
-    /// - `DatasetError::DataFormatError` with `InvalidValue` - if two columns
+    /// - `DatasetError::DataFormatError` with `InvalidValue` - if 2 columns
     ///   share a name.
     pub fn new(name: &'static str, columns: Vec<Column>) -> Result<Self, DatasetError> {
         let Some(first) = columns.first() else {
@@ -477,8 +432,7 @@ impl Table {
     ///
     /// # Notes
     ///
-    /// A change to a value keeps the table valid. Do not change the length of a
-    /// column: the table's guarantees no longer hold if you do.
+    /// Keep the column names unique and each column at its original sample count.
     pub fn columns_mut(&mut self) -> &mut [Column] {
         &mut self.columns
     }
@@ -492,7 +446,7 @@ impl Table {
         self.columns.iter().map(Column::name)
     }
 
-    /// Find one column by name.
+    /// Find a column by name.
     ///
     /// # Parameters
     ///
@@ -506,7 +460,7 @@ impl Table {
         self.columns.iter().find(|column| column.name() == name)
     }
 
-    /// Find one column by name, for in-place editing.
+    /// Find a column by name, for in-place editing.
     ///
     /// # Parameters
     ///
@@ -519,42 +473,40 @@ impl Table {
     ///
     /// # Notes
     ///
-    /// A change to a value keeps the table valid. Do not change the length of
-    /// the column: the table's guarantees no longer hold if you do.
+    /// Keep the sample count unchanged and avoid a replacement column with a duplicate name.
     pub fn column_mut(&mut self, name: &str) -> Option<&mut Column> {
         self.columns.iter_mut().find(|column| column.name() == name)
     }
 
-    /// Build one `f64` matrix out of the named columns.
-    ///
-    /// The matrix keeps the order of `names`, which does not have to be the
-    /// source order. A name may repeat, and the matrix then holds that column
-    /// once per mention.
+    /// Build an `f64` matrix from the named columns.
     ///
     /// # Parameters
     ///
-    /// - `names` - The columns to put in the matrix, in the order you want
-    ///   them. A [`ColumnData::Bytes`] column contributes its full row width,
-    ///   and every other column contributes one value.
+    /// - `names` - Column names in the requested order. A name can occur more than 1 time.
     ///
     /// # Returns
     ///
-    /// - `Array2<f64>` - a matrix of [`Table::n_samples`] rows. Its width is the
-    ///   sum of the [`ColumnData::width`] of every named column.
+    /// - `Array2<f64>` - A matrix with [`Table::n_samples`] rows.
+    ///   Byte columns contribute their full row width. Numeric and integer columns contribute 1 value.
+    ///
+    /// # Notes
+    ///
+    /// Integers with magnitude greater than 2^53 can lose precision in the output.
+    ///
+    /// # Panics
+    ///
+    /// This method can panic if an edit shortened a selected column below the recorded sample count.
     ///
     /// # Errors
     ///
-    /// - `DatasetError::DataFormatError` with `LengthMismatch` - if `names` is
-    ///   empty.
-    /// - `DatasetError::DataFormatError` with `UnknownColumn` - if the table
-    ///   holds no column of a given name.
-    /// - `DatasetError::DataFormatError` with `ColumnTypeMismatch` - if a named
-    ///   column is [`ColumnData::String`], which has no numeric reading.
+    /// - `DatasetError::DataFormatError` with `LengthMismatch` - If `names` is empty.
+    /// - `DatasetError::DataFormatError` with `UnknownColumn` - If a name has no matching column.
+    /// - `DatasetError::DataFormatError` with `ColumnTypeMismatch` - If a selected column holds strings.
+    /// - `DatasetError::DataFormatError` with `ArrayShapeError` - If the matrix shape is invalid.
     ///
     /// # Performance
     ///
-    /// This builds a new matrix on every call, and that matrix holds
-    /// `n_samples × width` values. Call it once and keep the result.
+    /// The method allocates a matrix with `n_samples * width` values on each call.
     pub fn numeric_matrix(&self, names: &[&str]) -> Result<Array2<f64>, DatasetError> {
         if names.is_empty() {
             return Err(DatasetError::length_mismatch(
@@ -604,6 +556,7 @@ impl Table {
 }
 
 #[cfg(test)]
+/// Tests for column access, table validation, and matrix conversion.
 mod tests {
     use super::*;
     use ndarray::array;
