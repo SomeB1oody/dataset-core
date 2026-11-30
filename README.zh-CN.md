@@ -2,7 +2,7 @@
 
 # dataset-core 工作区
 
-一个用于构建和使用 Rust 数据集加载器的 Cargo 工作区。本工作区将架构层与内置数据集实现拆分为两个 crate，你只需按需依赖。
+此 Cargo 工作区用于构建和使用 Rust 数据集加载器。工作区包含 2 个 crate。
 
 [![rustc](https://img.shields.io/badge/rustc-1.88%2B-brown)](https://www.rust-lang.org/) [![edition](https://img.shields.io/badge/edition-2024-orange)](https://doc.rust-lang.org/edition-guide/) [![License](https://img.shields.io/badge/License-MIT-green)](https://github.com/SomeB1oody/dataset-core/blob/master/LICENSE)
 
@@ -10,83 +10,79 @@
 
 ## 包含的 crate
 
-| Crate                                     | 路径                       | 提供的内容                                                                                                                   |
-|-------------------------------------------|----------------------------|------------------------------------------------------------------------------------------------------------------------------|
-| [`dataset-core`](crates/dataset-core)     | `crates/dataset-core`      | `Dataset<T, E>` 类型（线程安全、惰性、缓存）以及可选的 `utils` 模块（下载、解压 zip、gunzip、tar / tar.gz 解包、SHA-256 等） |
-| [`dataset-ml`](crates/dataset-ml)         | `crates/dataset-ml`        | 基于 `dataset-core` 的经典 ML 数据集开箱即用加载器：Iris、Adult、Titanic、Covtype、Abalone、SMS Spam、20 Newsgroups 等       |
+| Crate | 提供的内容 |
+|---|---|
+| [`dataset-core`](crates/dataset-core) | 线程安全的 `Dataset<T, E>` 类型按需加载并缓存数据。可选的 `utils` 功能提供下载、ZIP、TAR 和 TAR.GZ 解包、GZIP 解压和 SHA-256 校验。 |
+| [`dataset-ml`](crates/dataset-ml) | 内置加载器支持 Iris、Adult、Titanic、Covtype、Abalone、SMS Spam 和 20 Newsgroups 等数据集。加载器使用 `dataset-core`。 |
 
-```
-dataset-core （工作区根目录）
-├── crates/
-│   ├── dataset-core/    架构层：Dataset<T, E>、utils、error
-│   └── dataset-ml/      实现层：Iris、Titanic、Wine Quality 等
-├── Cargo.toml           工作区清单
-└── README.md            本文件
-```
+## 依赖
 
-## 我应该使用哪个 crate？
+如需加载并缓存自己的数据，请添加 `dataset-core`。
 
-- **只需要为自己的数据做惰性缓存？** 依赖 [`dataset-core`](crates/dataset-core)。
-- **想直接使用经典 ML 数据集？** 依赖 [`dataset-ml`](crates/dataset-ml)。它会自动引入 `dataset-core`。
-
-``` toml
-# 最小依赖：仅 Dataset<T, E>
+```toml
 [dependencies]
 dataset-core = "0.6"
+```
 
-# 还需要下载 / 解压 / gunzip / untar / SHA-256 辅助函数
+如果还需要下载、归档处理和哈希函数，请启用 `utils`。
+
+```toml
 [dependencies]
 dataset-core = { version = "0.6", features = ["utils"] }
+```
 
-# 内置机器学习数据集（Iris、Titanic 等）以及预处理辅助函数
+如需内置加载器和预处理函数，请添加 `dataset-ml`。它依赖 `dataset-core`。
+
+```toml
 [dependencies]
 dataset-ml = "0.5"
+```
 
-# 只要加载器，不要预处理辅助函数
+如需仅启用内置加载器，请关闭默认功能并启用 `dataset`。
+
+```toml
 [dependencies]
 dataset-ml = { version = "0.5", default-features = false, features = ["dataset"] }
 ```
 
 ## 开发
 
-本工作区使用 Rust edition 2024，MSRV 1.88.0。
+此工作区使用 Rust 2024 版次。支持的最低 Rust 版本是 1.88.0。许多数据集加载器测试会通过网络下载文件。
 
 ```bash
-# 构建整个工作区
+# Build the workspace
 cargo build --workspace --all-features
 
-# 单独检查某个 crate
+# Check each crate
 cargo check -p dataset-core
 cargo check -p dataset-core --features utils
 cargo check -p dataset-ml
 
-# 运行测试（大多数 dataset-ml 测试会进行真实的网络下载）
+# Run tests
 cargo test -p dataset-core --features utils
 cargo test -p dataset-ml
 cargo test --workspace --all-features
 
-# 生成文档
+# Build and open the documentation
 cargo doc --workspace --all-features --no-deps --open
 
-# Lint 与格式化
+# Check and format the code
 cargo clippy --workspace --all-features --all-targets -- -D warnings
 cargo fmt --all
 ```
 
 ## 变更日志
 
-每个 crate 各自维护变更日志：
-
 - [`crates/dataset-core/CHANGELOG.md`](crates/dataset-core/CHANGELOG.md)
 - [`crates/dataset-ml/CHANGELOG.md`](crates/dataset-ml/CHANGELOG.md)
 
 ## 许可证
 
-本项目采用 MIT 许可证。详见 [LICENSE](LICENSE)。
+此项目采用 MIT 许可证。详见 [LICENSE](LICENSE)。
 
 ## 行为准则
 
-参与贡献前请阅读 [Code of Conduct](CODE_OF_CONDUCT.md)。
+参与贡献前，请阅读[行为准则](CODE_OF_CONDUCT.md)。
 
 ## 贡献
 
@@ -94,4 +90,4 @@ cargo fmt --all
 
 ## 作者
 
-**SomeB1oody**：[stanyin64@gmail.com](mailto:stanyin64@gmail.com)
+**SomeB1oody**（[stanyin64@gmail.com](mailto:stanyin64@gmail.com)）

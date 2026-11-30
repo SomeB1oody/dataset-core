@@ -2,7 +2,7 @@
 
 # dataset-core workspace
 
-A Cargo workspace for building and consuming Rust dataset loaders. This workspace splits the architecture layer and the built-in dataset implementations into two crates. You depend only on what you need.
+Use this Cargo workspace to build and use Rust dataset loaders. It contains 2 crates.
 
 [![rustc](https://img.shields.io/badge/rustc-1.88%2B-brown)](https://www.rust-lang.org/) [![edition](https://img.shields.io/badge/edition-2024-orange)](https://doc.rust-lang.org/edition-guide/) [![License](https://img.shields.io/badge/License-MIT-green)](https://github.com/SomeB1oody/dataset-core/blob/master/LICENSE)
 
@@ -10,72 +10,68 @@ A Cargo workspace for building and consuming Rust dataset loaders. This workspac
 
 ## Crates
 
-| Crate                                        | Path                       | What it provides                                                                                                                                       |
-|----------------------------------------------|----------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------|
-| [`dataset-core`](crates/dataset-core)        | `crates/dataset-core`      | The `Dataset<T, E>` type (thread-safe, lazy, cached) and the optional `utils` module (download, unzip, gunzip, tar / tar.gz extraction, SHA-256, etc.) |
-| [`dataset-ml`](crates/dataset-ml)            | `crates/dataset-ml`        | Ready-to-use loaders for classic ML datasets (Iris, Adult, Titanic, Covtype, Abalone, SMS Spam, 20 Newsgroups, …), built on `dataset-core`             |
+| Crate | What it provides |
+|---|---|
+| [`dataset-core`](crates/dataset-core) | The thread-safe `Dataset<T, E>` type loads data on demand and caches it. The optional `utils` feature adds downloads, ZIP, TAR, and TAR.GZ extraction, GZIP decompression, and SHA-256 checks. |
+| [`dataset-ml`](crates/dataset-ml) | Built-in loaders for datasets such as Iris, Adult, Titanic, Covtype, Abalone, SMS Spam, and 20 Newsgroups. The loaders use `dataset-core`. |
 
-```
-dataset-core (workspace root)
-├── crates/
-│   ├── dataset-core/    architecture: Dataset<T, E>, utils, error
-│   └── dataset-ml/      implementations: Iris, Titanic, Wine Quality, ...
-├── Cargo.toml           workspace manifest
-└── README.md            this file
-```
+## Dependencies
 
-## Which crate do I want?
+To load and cache your own data, add `dataset-core`.
 
-- **Just need lazy caching for your own data?** Depend on [`dataset-core`](crates/dataset-core).
-- **Want ready-to-use loaders for the classic ML datasets?** Depend on [`dataset-ml`](crates/dataset-ml). It includes `dataset-core` automatically.
-
-``` toml
-# Minimal: just Dataset<T, E>
+```toml
 [dependencies]
 dataset-core = "0.6"
+```
 
-# Need download / unzip / gunzip / untar / SHA-256 helpers too
+To also use the download, archive, and hash functions, enable `utils`.
+
+```toml
 [dependencies]
 dataset-core = { version = "0.6", features = ["utils"] }
+```
 
-# Built-in ML datasets (Iris, Titanic, ...) plus the preprocessing helpers
+For built-in loaders and preprocessing functions, add `dataset-ml`. It includes `dataset-core` as a dependency.
+
+```toml
 [dependencies]
 dataset-ml = "0.5"
+```
 
-# Only the loaders, without the preprocessing helpers
+To enable only the built-in loaders, turn off the default features and enable `dataset`.
+
+```toml
 [dependencies]
 dataset-ml = { version = "0.5", default-features = false, features = ["dataset"] }
 ```
 
 ## Development
 
-This workspace uses Rust edition 2024, MSRV 1.88.0.
+This workspace uses Rust edition 2024. The minimum supported Rust version is 1.88.0. Many dataset loader tests download files over the network.
 
 ```bash
-# Build everything
+# Build the workspace
 cargo build --workspace --all-features
 
-# Check a single crate
+# Check each crate
 cargo check -p dataset-core
 cargo check -p dataset-core --features utils
 cargo check -p dataset-ml
 
-# Run tests (most dataset-ml tests perform real network downloads)
+# Run tests
 cargo test -p dataset-core --features utils
 cargo test -p dataset-ml
 cargo test --workspace --all-features
 
-# Docs
+# Build and open the documentation
 cargo doc --workspace --all-features --no-deps --open
 
-# Lint & format
+# Check and format the code
 cargo clippy --workspace --all-features --all-targets -- -D warnings
 cargo fmt --all
 ```
 
 ## Changelogs
-
-Each crate has its own changelog:
 
 - [`crates/dataset-core/CHANGELOG.md`](crates/dataset-core/CHANGELOG.md)
 - [`crates/dataset-ml/CHANGELOG.md`](crates/dataset-ml/CHANGELOG.md)
@@ -94,4 +90,4 @@ Contributions are welcome. Open an issue or a pull request on [SomeB1oody/datase
 
 ## Author
 
-**SomeB1oody**: [stanyin64@gmail.com](mailto:stanyin64@gmail.com)
+**SomeB1oody** ([stanyin64@gmail.com](mailto:stanyin64@gmail.com))

@@ -6,7 +6,7 @@ on:
   pull_request:
     branches: [master]
 
-# A new push to the same branch cancels the run that is still running
+# A new push cancels the active run for the same workflow and Git ref.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -29,8 +29,7 @@ jobs:
         run: cargo fmt --all -- --check
 
   clippy:
-    # Every feature combination must build clean
-    # `--workspace --all-features`
+    # Check the workspace with all features and each listed feature set.
     name: clippy (${{ matrix.name }})
     runs-on: ubuntu-latest
     strategy:
@@ -62,7 +61,7 @@ jobs:
     name: doc
     runs-on: ubuntu-latest
     env:
-      # Mirror docs.rs (all-features + --cfg docsrs) and fail on any rustdoc warning
+      # Use the docs.rs configuration and treat rustdoc warnings as errors.
       RUSTDOCFLAGS: "--cfg docsrs -D warnings"
     steps:
       - uses: actions/checkout@v4
@@ -74,8 +73,7 @@ jobs:
         run: cargo doc --locked --workspace --all-features --no-deps
 
   test:
-    # Every test here runs offline
-    # They must pass. It is a required status check
+    # The trait tests need network access when they load Iris.
     name: test (offline)
     runs-on: ubuntu-latest
     steps:
@@ -84,17 +82,15 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Cache cargo build
         uses: Swatinem/rust-cache@v2
-      - name: Unit and integration tests that need no network
+      - name: Selected integration tests
         run: |
           cargo test --locked -p dataset-core --features utils --test dataset_test
           cargo test --locked -p dataset-ml --all-features --test preprocessing_test --test traits_test
       - name: Doc tests
-        # Every doc example that downloads is marked `no_run`
         run: cargo test --locked --workspace --all-features --doc
 
   test-network:
-    # The loader tests download from Internet
-    # A failure here is often an upstream outage rather than a bug
+    # The full test suite downloads dataset files.
     name: test (network)
     runs-on: ubuntu-latest
     continue-on-error: true
