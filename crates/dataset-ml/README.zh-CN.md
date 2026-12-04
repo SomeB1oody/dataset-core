@@ -4,8 +4,10 @@
 
 `dataset-ml` 使用 [`dataset-core`](https://crates.io/crates/dataset-core) 加载常见的机器学习数据集。
 
-[![rustc](https://img.shields.io/badge/rustc-1.88%2B-brown)](https://www.rust-lang.org/) [![edition](https://img.shields.io/badge/edition-2024-orange)](https://doc.rust-lang.org/edition-guide/) [![License](https://img.shields.io/badge/License-MIT-green)](https://github.com/SomeB1oody/dataset-core/blob/master/LICENSE) [![crates.io](https://img.shields.io/crates/v/dataset-ml.svg)](https://crates.io/crates/dataset-ml)
-
+[![rustc](https://img.shields.io/badge/rustc-1.88%2B-brown)](https://www.rust-lang.org/) 
+[![edition](https://img.shields.io/badge/edition-2024-orange)](https://doc.rust-lang.org/edition-guide/) 
+[![License](https://img.shields.io/badge/License-MIT-green)](https://github.com/SomeB1oody/dataset-core/blob/master/LICENSE) 
+[![crates.io](https://img.shields.io/crates/v/dataset-ml.svg)](https://crates.io/crates/dataset-ml)
 [![CI](https://img.shields.io/github/actions/workflow/status/SomeB1oody/dataset-core/ci.yml?branch=master&label=CI)](https://github.com/SomeB1oody/dataset-core/actions/workflows/ci.yml)
 
 ## 概述
@@ -34,18 +36,6 @@ dataset-ml = "0.5"
 |------|------|----------|
 | `dataset` | 是 | 内置加载器、它们在 crate 根部的重新导出，以及 `DOWNLOAD_RETRIES`。 |
 | `preprocessing` | 是 | 带随机种子的划分、特征缩放、独热编码和标签编码。 |
-
-`table` 和 `traits` 模块始终可用。
-关闭这 2 个特性后，仍可使用 `Table` 并实现 `MlDataset`。
-
-如只需内置加载器，请关闭默认特性并选择 `dataset`。
-
-```toml
-[dependencies]
-dataset-ml = { version = "0.5", default-features = false, features = ["dataset"] }
-```
-
-关闭 `dataset` 后，直接依赖只剩 `dataset-core` 和 `ndarray`。
 
 ## 数据集
 
@@ -86,12 +76,6 @@ fn main() {
 
 每个加载器都返回一个 `Table`。每个 `Column` 都有名称和 `ColumnData` 值。
 
-`Table::new` 检查以下条件。
-
-- 表至少有 1 列和 1 个样本。
-- 每列包含相同数量的样本。
-- 各列的名称不同。
-
 | `ColumnData` | 每个样本的数据 |
 |--------------|----------------|
 | `Numeric` | 1 个 `f64` 值。部分加载器用 `NaN` 表示缺失值。 |
@@ -131,91 +115,10 @@ fn main() {
 }
 ```
 
-`numeric_matrix` 按请求的列顺序创建新矩阵。
-它将整数值转换为 `f64`，并将每行字节展开为数值列。
-如果请求的列包含字符串，该方法会返回错误。
-
-## `MlDataset` trait
-
-所有内置加载器都实现 `dataset_ml::traits::MlDataset`。
-通过该 trait，可让多种加载器共用同一段代码。
-
-```rust
-use dataset_ml::traits::MlDataset;
-use dataset_ml::{Iris, SmsSpam};
-
-fn describe<D: MlDataset>(dataset: &D) -> String {
-    format!("{} ({} samples)", D::NAME, dataset.n_samples().unwrap())
-}
-
-fn main() {
-    println!("{}", describe(&Iris::new("./data")));     // iris (150 samples)
-    println!("{}", describe(&SmsSpam::new("./data")));  // sms_spam (5574 samples)
-}
-```
-
-| 方法 | 描述 |
-|------|------|
-| `load()` / `load_mut()` | 按需加载并借用表。用 `load_mut()` 原地修改表。 |
-| `peek()` | 借用缓存中的表，无需触发加载。 |
-| `unload()` | 如果缓存中有表，则将其移出并返回。 |
-| `n_samples()` | 按需加载并返回样本数。 |
-| `is_loaded()` / `storage_dir()` | 检查缓存状态或读取存储路径，无需触发加载。 |
-| `invalidate()` | 清除内存中的缓存。 |
-
-该 trait 与加载器的方法使用同一个缓存。
-
 ## 预处理
 
 使用 `dataset_ml::preprocessing` 准备模型的输入。
-输入和随机种子相同时，划分结果相同。
-`preprocessing` 特性不会增加依赖。
-以下示例使用 `ndarray::Axis`。运行示例前，请将 `ndarray = "0.17"` 添加到 Cargo 依赖中。
-
-```rust
-use dataset_ml::preprocessing::{apply_scaler, label_encode, standardize, stratified_split};
-use dataset_ml::Iris;
-use ndarray::Axis;
-
-fn main() {
-    let iris = Iris::new("./data");
-    let table = iris.data().unwrap();
-
-    let features = table.numeric_matrix(&Iris::FEATURE_NAMES).unwrap();
-    let species = table.column(Iris::TARGET).unwrap().as_string().unwrap();
-
-    // Keep the species proportions close in both sets.
-    let (train, test) = stratified_split(species.as_slice().unwrap(), 0.2, 42).unwrap();
-
-    // Fit the scaler on the training rows.
-    let (train_x, scaler) = standardize(&features.select(Axis(0), &train)).unwrap();
-    // Apply the same scaler to the test rows.
-    let test_x = apply_scaler(&features.select(Axis(0), &test), &scaler).unwrap();
-    let (train_codes, classes) = label_encode(&species.select(Axis(0), &train)).unwrap();
-
-    assert_eq!(train_x.nrows(), 120);
-    assert_eq!(test_x.nrows(), 30);
-    assert_eq!(train_codes.len(), 120);
-    assert_eq!(classes.len(), 3);
-}
-```
-
-| 函数 | 用途 |
-|------|------|
-| `train_test_split(n, ratio, seed)` | 打乱行索引，并划分成训练集和测试集。 |
-| `stratified_split(labels, ratio, seed)` | 按类别划分行索引，使各类别的占比接近原始占比。 |
-| `k_fold_indices(n, k, seed)` | 返回 `k` 对训练和验证索引。每行恰好用于验证 1 次。 |
-| `shuffled_indices(n, seed)` | 根据随机种子打乱 `0..n`。 |
-| `standardize` / `min_max_scale` | 缩放数值列并返回拟合好的 `Scaler`。 |
-| `apply_scaler(features, &scaler)` | 将已有的缩放器应用于新数据行。 |
-| `one_hot_encode(categorical, names)` | 将类别列展开为指示列。 |
-| `label_encode(labels)` / `class_counts` | 从 `0..n_classes` 分配标签编码，或按类别统计样本数。 |
-
-划分函数返回行索引。对特征和标签使用相同的索引，使数据行保持对齐。
-通过 ndarray 的 `select(Axis(0), &indices)` 将选中的行复制到数组中。
-
-缩放器只用有限值计算统计量，并保留 `NaN`。
-例如，`Titanic`、`PalmerPenguins` 和 `HeartDisease` 中缺失的测量值在缩放后仍为 `NaN`。
+具体信息查看 [预处理模块](https://docs.rs/dataset-ml/latest/dataset_ml/preprocessing/index.html)。
 
 ## 性能考量
 
@@ -227,8 +130,4 @@ fn main() {
 
 ## 许可证
 
-本项目采用 MIT 许可证。详见 [LICENSE](../../LICENSE)。
-
-## 作者
-
-**SomeB1oody**（[stanyin64@gmail.com](mailto:stanyin64@gmail.com)）
+本项目采用[MIT许可证](../../LICENSE)。
