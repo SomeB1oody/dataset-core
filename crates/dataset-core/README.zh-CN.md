@@ -28,18 +28,6 @@ dataset-core = "0.6"
 
 如需同时使用文件工具，请启用 `utils` 特性。
 
-```toml
-[dependencies]
-dataset-core = { version = "0.6", features = ["utils"] }
-```
-
-## 特性
-
-| 特性 | API | 额外依赖 |
-|---|---|---|
-| 无 | `Dataset<T, E>` | 无 |
-| `utils` | 文件工具和错误类型 | `ureq`、`zip`、`flate2`、`tar`、`tempfile`、`sha2`、`thiserror` |
-
 ## 基本用法
 
 ```rust
@@ -79,22 +67,11 @@ fn main() {
 | `is_loaded()` | `bool` | 检查缓存中是否有值。 |
 | `storage_dir()` | `&str` | 获取传给加载器的目录路径。 |
 
+具体用法和例子可以查看[`Dataset` Implementation](https://docs.rs/dataset-core/latest/dataset_core/struct.Dataset.html#implementations)。
+
 ## 工具函数
 
-启用 `utils` 特性后，可从 crate 根模块或 `utils` 模块使用这些函数。
-
-| 函数 | 用途 |
-|---|---|
-| `download_to` | 将远程文件下载到指定目录。 |
-| `download_to_with_retries` | 重试失败的下载请求，每次重试后将等待时间加倍。 |
-| `unzip` | 解压 ZIP 归档。 |
-| `gunzip` | 将首个 gzip 成员解压为输出文件。 |
-| `untar` | 将 tar（`.tar`）归档解包到指定目录。 |
-| `untar_gz` | 解压并解包 gzip 压缩的 tar（`.tar.gz` 或 `.tgz`）归档，无需写入中间 tar 文件。 |
-| `sha256_file` | 计算文件的 SHA-256 散列值，用小写十六进制数字表示。 |
-| `verify_sha256` | 将文件的 SHA-256 散列值与预期值比较。比较时忽略大小写。 |
-| `read_latin1` | 以 Latin-1 编码读取文件。每个字节映射到数值相同的 Unicode 字符。 |
-| `acquire_dataset` | 复用有效的缓存文件或准备新文件。若提供散列值，则校验新文件，再将新文件移至目标位置。 |
+启用 `utils` 特性后可使用文件工具。提供的函数查看[utils模块文档](https://docs.rs/dataset-core/latest/dataset_core/utils/index.html)。
 
 ## 构建自定义数据集
 
@@ -129,7 +106,7 @@ impl MyDataset {
 }
 ```
 
-有关下载、CSV 解析、SHA-256 校验和多维数组的示例，请参阅 [`dataset-ml`](https://crates.io/crates/dataset-ml)。
+有关下载、CSV 解析、SHA-256 校验和多维数组的示例，请参阅 [`文档`](https://crates.io/crates/dataset-ml)。
 
 ## 性能
 
@@ -140,8 +117,4 @@ impl MyDataset {
 
 ## 许可证
 
-本项目采用 MIT 许可证。详情请参阅 [LICENSE](../../LICENSE)。
-
-## 作者
-
-**SomeB1oody** [stanyin64@gmail.com](mailto:stanyin64@gmail.com)
+本项目采用 [MIT 许可证](../../LICENSE)。

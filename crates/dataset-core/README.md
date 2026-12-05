@@ -28,18 +28,6 @@ dataset-core = "0.6"
 
 To also use the file utilities, enable the `utils` feature.
 
-```toml
-[dependencies]
-dataset-core = { version = "0.6", features = ["utils"] }
-```
-
-## Feature Flags
-
-| Feature | API | Extra dependencies |
-|---|---|---|
-| None | `Dataset<T, E>` | None |
-| `utils` | File utilities and error types | `ureq`, `zip`, `flate2`, `tar`, `tempfile`, `sha2`, `thiserror` |
-
 ## Core Usage
 
 ```rust
@@ -79,22 +67,11 @@ fn main() {
 | `is_loaded()` | `bool` | Check if the cache contains a value. |
 | `storage_dir()` | `&str` | Get the directory path that the loader receives. |
 
+See the [`Dataset` implementation docs](https://docs.rs/dataset-core/latest/dataset_core/struct.Dataset.html#implementations) for details and examples.
+
 ## Utility Functions
 
-Enable the `utils` feature to use these functions from the crate root or the `utils` module.
-
-| Function | Purpose |
-|---|---|
-| `download_to` | Download a remote file into a directory. |
-| `download_to_with_retries` | Retry failed download requests with a delay that doubles after each retry. |
-| `unzip` | Extract a ZIP archive. |
-| `gunzip` | Decompress the first gzip member into an output file. |
-| `untar` | Extract a tar (`.tar`) archive into a directory. |
-| `untar_gz` | Extract a gzip-compressed tar (`.tar.gz` or `.tgz`) archive without writing an intermediate tar file. |
-| `sha256_file` | Compute a file's SHA-256 hash as lowercase hexadecimal digits. |
-| `verify_sha256` | Compare a file's SHA-256 hash with an expected value. The comparison ignores case. |
-| `read_latin1` | Read a file as Latin-1 text. Each byte maps to the Unicode character with the same value. |
-| `acquire_dataset` | Reuse a valid cached file or prepare a new file. For a new file, check its hash if specified and move it into place. |
+The `utils` feature enables file utilities. See the [`utils` module docs](https://docs.rs/dataset-core/latest/dataset_core/utils/index.html) for the available functions.
 
 ## Building Your Own Dataset
 
@@ -129,7 +106,7 @@ impl MyDataset {
 }
 ```
 
-For examples with downloads, CSV parsing, SHA-256 checks, and multidimensional arrays, see [`dataset-ml`](https://crates.io/crates/dataset-ml).
+For examples with downloads, CSV parsing, SHA-256 checks, and multidimensional arrays, see the [`dataset-ml` documentation](https://crates.io/crates/dataset-ml).
 
 ## Performance Considerations
 
@@ -140,8 +117,4 @@ For examples with downloads, CSV parsing, SHA-256 checks, and multidimensional a
 
 ## License
 
-This project uses the MIT License. See [LICENSE](../../LICENSE) for details.
-
-## Author
-
-**SomeB1oody** [stanyin64@gmail.com](mailto:stanyin64@gmail.com)
+This project is licensed under the [MIT License](../../LICENSE).
